@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, apiUrl } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, Confirm, Field } from '../components/ui';
 import { useAutoRefresh } from '../lib/refresh';
@@ -58,7 +58,7 @@ export default function Backup() {
   const download = async (b: Backup) => {
     try {
       const token = localStorage.getItem('tareem_token') || '';
-      const res = await fetch(`/api/backups/download/${encodeURIComponent(b.name)}`, {
+      const res = await fetch(apiUrl(`backups/download/${encodeURIComponent(b.name)}`), {
         headers: { Authorization: 'Bearer ' + token },
       });
       if (!res.ok) throw new Error('تعذّر تنزيل النسخة');

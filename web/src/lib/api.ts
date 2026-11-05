@@ -1,4 +1,59 @@
 const TOKEN_KEY = 'tareem_token';
+const SERVER_KEY = 'tareem_server';
+
+/** العنوان الافتراضي المُضمَّن في نسخة الأندرويد (يُضبط وقت البناء) */
+const DEFAULT_SERVER = String((import.meta as any).env?.VITE_DEFAULT_SERVER || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+/**
+ * عنوان الخادم (Base URL)
+ * ------------------------------------------------------------------
+ * في المتصفح: فارغ → الطلبات تذهب لنفس النطاق (/api/...) — سلوك طبيعي.
+ * في تطبيق الأندرويد (WebView محلي): يجب تحديد عنوان الخادم،
+ * لأن المسار النسبي سيشير إلى ملفات الجهاز نفسها ولن يصل للخادم.
+ */
+export function isNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as any;
+  if (w.Capacitor?.isNativePlatform?.()) return true;
+  return window.location.protocol === 'capacitor:' ||
+    (window.location.protocol === 'https:' && window.location.hostname === 'localhost' &&
+      !!(w.Capacitor));
+}
+
+export function getServerUrl(): string {
+  try {
+    const saved = localStorage.getItem(SERVER_KEY);
+    if (saved) return saved.replace(/\/+$/, '');
+  } catch { /* الوصول للتخزين محجوب */ }
+  return DEFAULT_SERVER;
+}
+
+export function setServerUrl(url: string) {
+  const clean = (url || '').trim().replace(/\/+$/, '');
+  if (clean) localStorage.setItem(SERVER_KEY, clean);
+  else localStorage.removeItem(SERVER_KEY);
+}
+
+/** يُنتج المسار الكامل للطلب */
+export function apiUrl(path: string): string {
+  const base = getServerUrl();
+  return `${base}/api/${path}`;
+}
+
+export function hasServerConfigured(): boolean {
+  try {
+    return Boolean(localStorage.getItem(SERVER_KEY));
+  } catch {
+    return Boolean(DEFAULT_SERVER);
+  }
+}
+
+/** العنوان المُضمَّن (لعرضه كاقتراح في شاشة الإعداد) */
+export function defaultServerUrl(): string {
+  return DEFAULT_SERVER;
+}
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -31,7 +86,7 @@ export function setMutationHandler(fn: (() => void) | null) {
 
 async function request<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const { method = 'GET', body, query } = opts;
-  let url = `/api/${routePath(path)}`;
+  let url = apiUrl(routePath(path));
   if (query) {
     const qs = new URLSearchParams();
     Object.entries(query).forEach(([k, v]) => {

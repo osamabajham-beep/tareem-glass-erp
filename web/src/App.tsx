@@ -19,6 +19,8 @@ import Settings from './pages/Settings';
 import Users from './pages/Users';
 import Migration from './pages/Migration';
 import Backup from './pages/Backup';
+import ServerSetup from './pages/ServerSetup';
+import { isNativeApp, hasServerConfigured } from './lib/api';
 
 function Guard({ perm, children }: { perm?: string; children: React.ReactNode }) {
   const { user, can, loading } = useApp();
@@ -52,6 +54,10 @@ function NoAccess() {
 
 export default function App() {
   const { user, loading } = useApp();
+  // داخل تطبيق الأندرويد: نطلب عنوان الخادم مرة واحدة قبل أي طلب بيانات
+  if (isNativeApp() && !hasServerConfigured()) {
+    return <ServerSetup />;
+  }
   return (
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
