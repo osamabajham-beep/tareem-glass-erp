@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, SearchBox, Modal, Field, Num, Confirm, Badge } from '../components/ui';
 import { fmtNum, fmtQty, fmtMoney, downloadCSV, todayISO, stockChip } from '../lib/format';
+import { useAutoRefresh } from '../lib/refresh';
 
 export default function Products() {
   const { currency, toast, can, settings } = useApp();
@@ -32,6 +33,7 @@ export default function Products() {
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [q]);
 
   const filtered = cat ? rows.filter((r) => r.category === cat) : rows;

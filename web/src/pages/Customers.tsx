@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, SearchBox, Modal, Field, Num, Confirm } from '../components/ui';
 import { fmtNum, fmtMoney, downloadCSV, todayISO } from '../lib/format';
+import { useAutoRefresh } from '../lib/refresh';
 
 type Row = any;
 
@@ -32,6 +33,7 @@ export function PartyPage({
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [q]);
 
   const openNew = () => {

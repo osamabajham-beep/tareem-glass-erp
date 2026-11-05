@@ -288,6 +288,11 @@ class Handler(BaseHTTPRequestHandler):
             self._require(user, "dashboard")
             return acc.dashboard(conn, self.query.get("from"), self.query.get("to"))
 
+        # ---------------------------------------------------- كشف التغييرات
+        # تُستخدم للتحديث الذكي بين الأجهزة: الواجهة تسأل "هل تغيّر شيء؟"
+        if head == "changes" and method == "GET":
+            return self._changes()
+
         if head == "users":
             return self._users(method, sub, ident, user, conn)
 
@@ -326,6 +331,53 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError("المسار غير موجود: %s" % ("/" + head), 404)
 
     # ------------------------------------------------ users
+    # ------------------------------------------------ كشف التغييرات
+    def _changes(self):
+        """بصمة رقمية لحالة البيانات — تُستخدم للتحديث الذكي بين الأجهزة.
+
+        البصمة = مجموعة عدّادات وأزمنة قصيرة تُقرأ بسرعة:
+          - أعلى معرّف في سجل التدقيق (مع تجاهل تسجيل الدخول)
+          - عدد السجلات في الجداول المؤثرة
+          - آخر تعديل في الفواتير/المشتريات/السندات/الدفعات
+
+        لا تُعيد أي بيانات أعمال، فقط بصمة صغيرة (بضع مئات البايت)،
+        فإن تساوت مع بصمة العميل فلا حاجة لأي تحميل.
+        """
+        since = (self.query.get("v") or "").strip()
+        conn = connect()
+        try:
+            parts = []
+
+            row = conn.execute(
+                "SELECT COALESCE(MAX(id),0) m FROM audit_log WHERE action NOT IN ('login','logout')"
+            ).fetchone()
+            parts.append("a%d" % int(row["m"]))
+
+            for table in ("invoices", "purchases", "vouchers", "payments",
+                          "stock_movements", "products", "customers", "suppliers"):
+                r = conn.execute("SELECT COUNT(*) c FROM %s" % table).fetchone()
+                parts.append("%s%d" % (table[0], int(r["c"])))
+
+            for table, col in (("invoices", "updated_at"), ("purchases", "updated_at"),
+                               ("vouchers", "created_at"), ("vouchers", "cancelled_at")):
+                r = conn.execute(
+                    "SELECT COALESCE(MAX(%s),'') m FROM %s" % (col, table)
+                ).fetchone()
+                parts.append(str(r["m"] or "").replace("-", "").replace(":", "").replace(" ", ""))
+
+            r = conn.execute("SELECT COALESCE(MAX(created_at),'') m FROM payments").fetchone()
+            parts.append(str(r["m"] or "").replace("-", "").replace(":", "").replace(" ", ""))
+
+            version = "|".join(parts)
+            changed = bool(since) and since != version
+            return {
+                "version": version,
+                "changed": changed,
+                "server_time": now_str(),
+            }
+        finally:
+            conn.close()
+
     def _users(self, method, sub, ident, user, conn):
         self._require(user, "*")
         if method == "GET":

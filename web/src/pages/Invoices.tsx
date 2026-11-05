@@ -7,6 +7,7 @@ import {
   fmtMoney, fmtNum, fmtDate, statusChip, downloadCSV, todayISO, startOfMonth,
 } from '../lib/format';
 import PrintInvoice from '../components/PrintInvoice';
+import { useAutoRefresh } from '../lib/refresh';
 
 export default function Invoices() {
   const { currency, settings, toast, user } = useApp();
@@ -33,6 +34,7 @@ export default function Invoices() {
       setLoading(false);
     }
   };
+  useAutoRefresh(load);
 
   useEffect(() => { load(); }, [q, from, to, status]);
 

@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../lib/store';
 import { Icon } from './ui';
 import { api } from '../lib/api';
+import { useAutoRefresh, useSmartRefresh } from '../lib/refresh';
 import { ROLE_LABELS, fmtMoney, fmtDate } from '../lib/format';
 
 type NavItem = { to: string; label: string; icon: string; perm?: string; group?: string };
@@ -56,6 +57,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
+  const { checking, lastRefresh, refreshNow } = useSmartRefresh();
+  const [justSynced, setJustSynced] = useState(false);
+
+  useEffect(() => {
+    if (!lastRefresh) return;
+    setJustSynced(true);
+    const t = setTimeout(() => setJustSynced(false), 3000);
+    return () => clearTimeout(t);
+  }, [lastRefresh]);
 
   useEffect(() => {
     localStorage.setItem('sb', collapsed ? '1' : '0');
@@ -97,36 +107,39 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [q]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const d = await api.get('dashboard');
-        const items: any[] = [];
-        (d.low_stock || []).slice(0, 4).forEach((p: any) => {
+  const loadNotifs = useCallback(async () => {
+    try {
+      const d = await api.get('dashboard');
+      const items: any[] = [];
+      (d.low_stock || []).slice(0, 4).forEach((p: any) => {
+        items.push({
+          kind: 'stock',
+          title: `مخزون ${p.status}: ${p.name}`,
+          sub: `المتاح ${p.stock} — الحد الأدنى ${p.min_stock}`,
+          tone: p.stock <= 0 ? 'red' : 'amber',
+          to: '/inventory',
+        });
+      });
+      (d.recent_invoices || []).slice(0, 3).forEach((i: any) => {
+        if (i.remaining > 0.01)
           items.push({
-            kind: 'stock',
-            title: `مخزون ${p.status}: ${p.name}`,
-            sub: `المتاح ${p.stock} — الحد الأدنى ${p.min_stock}`,
-            tone: p.stock <= 0 ? 'red' : 'amber',
-            to: '/inventory',
+            kind: 'inv',
+            title: `${i.inv_no} — غير مسدد`,
+            sub: `${i.cust_name} · متبقي ${fmtMoney(i.remaining, settings.Currency)}`,
+            tone: 'amber',
+            to: '/invoices',
           });
-        });
-        (d.recent_invoices || []).slice(0, 3).forEach((i: any) => {
-          if (i.remaining > 0.01)
-            items.push({
-              kind: 'inv',
-              title: `${i.inv_no} — غير مسدد`,
-              sub: `${i.cust_name} · متبقي ${fmtMoney(i.remaining, settings.Currency)}`,
-              tone: 'amber',
-              to: '/invoices',
-            });
-        });
-        setNotifs(items);
-      } catch {
-        /* ignore */
-      }
-    })();
+      });
+      setNotifs(items);
+    } catch {
+      /* ignore */
+    }
   }, [settings.Currency]);
+
+  useEffect(() => { loadNotifs(); }, [loadNotifs]);
+
+  // التحديث الذكي: التنبيهات تُحدَّث أيضاً عند أي تغيير من جهاز آخر
+  useAutoRefresh(loadNotifs);
 
   const groups = useMemo(() => {
     const g: Record<string, NavItem[]> = {};
@@ -242,6 +255,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex-1" />
+
+          {/* مؤشر التزامن الذكي */}
+          <button
+            onClick={refreshNow}
+            title="تحديث البيانات الآن"
+            className={`hidden sm:flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11.5px] font-bold transition
+              ${justSynced
+                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                : 'text-ink-400 hover:bg-ink-100'}`}
+          >
+            <span className="relative flex items-center justify-center w-3.5 h-3.5">
+              {checking || justSynced ? (
+                <span className={`absolute inset-0 rounded-full ${justSynced ? 'bg-emerald-400' : 'bg-brand-400'} opacity-30 animate-ping`} />
+              ) : null}
+              <span className={`w-2 h-2 rounded-full ${justSynced ? 'bg-emerald-500' : 'bg-emerald-400'}`} />
+            </span>
+            {justSynced ? 'تم التحديث' : checking ? 'جارٍ الفحص…' : 'متزامن'}
+          </button>
 
           <button
             onClick={() => setSearchOpen(true)}

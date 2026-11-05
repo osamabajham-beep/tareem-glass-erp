@@ -5,6 +5,7 @@ import { Card, Icon, Loading, Empty, SearchBox, Confirm, Kpi } from '../componen
 import VoucherForm from './VoucherForm';
 import VoucherPrintModal from './VoucherPrintModal';
 import { fmtNum, fmtDate, fmtMoney, todayISO, downloadCSV } from '../lib/format';
+import { useAutoRefresh } from '../lib/refresh';
 
 export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }) {
   const { currency, toast, settings, user } = useApp();
@@ -26,6 +27,7 @@ export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { load(); }, [q, from, to]);
 
   const total = rows.filter((r) => r.status === 'active').reduce((s, r) => s + r.amount, 0);

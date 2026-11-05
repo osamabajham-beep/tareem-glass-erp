@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, SearchBox, Modal, Field, Num, Kpi } from '../components/ui';
 import { fmtNum, fmtQty, fmtMoney, fmtDate, todayISO, downloadCSV, stockChip } from '../lib/format';
+import { useAutoRefresh } from '../lib/refresh';
 
 export default function Inventory() {
   const { currency, toast, can, settings } = useApp();
@@ -33,6 +34,7 @@ export default function Inventory() {
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { load(); }, [tab, mFrom, mTo, mType]);
 
   const stockRows = rows.filter((r) => !q || r.name.includes(q) || r.code.includes(q));

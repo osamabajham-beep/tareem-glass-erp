@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, Kpi } from '../components/ui';
 import { printDocument } from '../lib/print';
+import { useAutoRefresh } from '../lib/refresh';
 import {
   fmtNum, fmtMoney, fmtDate, fmtShortDate, monthLabel, startOfMonth, startOfYear, todayISO, downloadCSV,
 } from '../lib/format';
@@ -30,6 +31,7 @@ export default function Reports() {
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { load(); }, [tab, from, to]);
 
   const TABS: [Tab, string, string][] = [

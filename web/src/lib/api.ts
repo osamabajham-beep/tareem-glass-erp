@@ -20,6 +20,15 @@ export class ApiError extends Error {
 
 type Opts = { method?: string; body?: any; query?: Record<string, any> };
 
+/**
+ * خطّاف يُنادى بعد نجاح أي عملية كتابة (POST/PUT/DELETE).
+ * يستخدمه نظام التحديث الذكي ليعرف أن "هذا التغيير صدر منّي" فلا يُعيد تحميل الشاشة.
+ */
+let mutationHandler: (() => void) | null = null;
+export function setMutationHandler(fn: (() => void) | null) {
+  mutationHandler = fn;
+}
+
 async function request<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const { method = 'GET', body, query } = opts;
   let url = `/api/${routePath(path)}`;
@@ -51,6 +60,10 @@ async function request<T = any>(path: string, opts: Opts = {}): Promise<T> {
   if (!res.ok) {
     const msg = (data && (data.error || data.message)) || `خطأ في الطلب (${res.status})`;
     throw new ApiError(msg, res.status, data);
+  }
+  // أي عملية كتابة ناجحة = تغيير من نفس المستخدم → نُبلّغ محرّك التحديث الذكي
+  if (mutationHandler && method !== 'GET') {
+    try { mutationHandler(); } catch { /* تجاهل */ }
   }
   return data as T;
 }

@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, Modal, Field, Num, SearchBox, Confirm, Kpi } from '../components/ui';
 import { fmtNum, fmtQty, fmtMoney, fmtDate, todayISO, METHODS } from '../lib/format';
+import { useAutoRefresh } from '../lib/refresh';
 
 type PLine = {
   key: string; product_id: number | null; code: string; product_name: string;
@@ -38,6 +39,7 @@ export default function Purchases() {
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
   };
+  useAutoRefresh(load);
   useEffect(() => { load(); }, [q, from, to]);
 
   useEffect(() => {

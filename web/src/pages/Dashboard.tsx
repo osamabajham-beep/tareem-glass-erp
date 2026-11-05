@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAutoRefresh } from '../lib/refresh';
 import { useApp } from '../lib/store';
 import { Card, Icon, Kpi, Loading, Badge, Empty, SectionTitle } from '../components/ui';
 import {
@@ -33,15 +34,22 @@ export default function Dashboard() {
     if (r === 'year') { setFrom(t.slice(0, 4) + '-01-01'); setTo(t); }
   };
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    api.get('dashboard', { from, to })
-      .then((d) => alive && setData(d))
-      .catch(() => {})
-      .finally(() => alive && setLoading(false));
-    return () => { alive = false; };
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const d = await api.get('dashboard', { from, to });
+      setData(d);
+    } catch {
+      /* نتجاهل: نعيد المحاولة في الدورة القادمة */
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [from, to]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // تحديث ذكي: عند تغيّر البيانات على جهاز آخر تُحدَّث الأرقام بدون إعادة تحميل الصفحة
+  useAutoRefresh(() => load(true));
 
   const k = data?.kpi || {};
   const salesSeries = useMemo(

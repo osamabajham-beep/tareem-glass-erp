@@ -5,6 +5,7 @@ import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty } from '../components/ui';
 import { fmtNum, fmtDate, todayISO, startOfYear, downloadCSV } from '../lib/format';
 import { printDocument } from '../lib/print';
+import { useAutoRefresh } from '../lib/refresh';
 
 export default function Statements() {
   const { currency, settings, toast } = useApp();
@@ -40,6 +41,9 @@ export default function Statements() {
   useEffect(() => {
     if (partyId) load();
   }, [partyId, kind, from, to]);
+
+  // تحديث ذكي: كشف الحساب يُحدَّث تلقائياً عند أي حركة جديدة من جهاز آخر
+  useAutoRefresh(() => { if (partyId) load(); });
 
   const exportCsv = () => {
     if (!data) return;
