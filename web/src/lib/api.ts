@@ -42,12 +42,18 @@ export function apiUrl(path: string): string {
   return `${base}/api/${path}`;
 }
 
+/**
+ * هل يوجد عنوان خادم جاهز للاستخدام؟
+ * نعتبره جاهزًا إذا كان محفوظًا على الجهاز **أو** مضمَّنًا وقت البناء،
+ * حتى لا تظهر شاشة الربط في النسخ التي تحتوي عنوانًا افتراضيًا.
+ */
 export function hasServerConfigured(): boolean {
   try {
-    return Boolean(localStorage.getItem(SERVER_KEY));
+    if (localStorage.getItem(SERVER_KEY)) return true;
   } catch {
-    return Boolean(DEFAULT_SERVER);
+    /* الوصول للتخزين محجوب */
   }
+  return Boolean(DEFAULT_SERVER);
 }
 
 /** العنوان المُضمَّن (لعرضه كاقتراح في شاشة الإعداد) */

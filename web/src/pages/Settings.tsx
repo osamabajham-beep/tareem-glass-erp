@@ -1,13 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, getServerUrl, setServerUrl, defaultServerUrl, isNativeApp } from '../lib/api';
 import { useApp } from '../lib/store';
-import { Card, Icon, Field, Loading } from '../components/ui';
+import { Card, Icon, Field, Loading, Confirm } from '../components/ui';
 
 export default function Settings() {
   const { settings, reloadSettings, toast, can } = useApp();
   const [form, setForm] = useState<any>({});
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'general' | 'numbering' | 'policies'>('general');
+  const [tab, setTab] = useState<'general' | 'numbering' | 'policies' | 'server'>('general');
+  const native = isNativeApp();
+  const [serverVal, setServerVal] = useState(getServerUrl() || defaultServerUrl());
+  const [serverMsg, setServerMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [serverTesting, setServerTesting] = useState(false);
+  const [confirmServer, setConfirmServer] = useState(false);
   const [cats, setCats] = useState<any[]>([]);
   const [units, setUnits] = useState<any[]>([]);
   const [newCat, setNewCat] = useState('');
@@ -63,7 +68,12 @@ export default function Settings() {
       </div>
 
       <div className="flex gap-1 bg-white rounded-xl border border-ink-100 p-1 w-fit">
-        {([['general', 'بيانات الورشة'], ['numbering', 'الترقيم والطباعة'], ['policies', 'التصنيفات والسياسات']] as const).map(([k, l]) => (
+          {([
+            ['general', 'الإعدادات العامة'],
+            ['numbering', 'الترقيم والطباعة'],
+            ['policies', 'السياسات'],
+            ...(isNativeApp() ? [['server', 'الخادم']] : []),
+          ] as [typeof tab, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-3.5 h-8 rounded-lg text-[12.5px] font-bold ${tab === k ? 'bg-brand-800 text-white' : 'text-ink-500 hover:bg-ink-50'}`}>{l}</button>
         ))}
@@ -152,6 +162,105 @@ export default function Settings() {
           </Card>
         </div>
       )}
+
+      {tab === 'server' && (
+        <Card className="p-5">
+          <h2 className="text-[14px] font-extrabold text-ink-900 mb-1">عنوان الخادم</h2>
+          <p className="text-[12px] text-ink-400 mb-4 leading-relaxed">
+            العنوان الذي يتصل به التطبيق. غيّره فقط إذا تغيّر عنوان الخادم أو نقلت النظام لجهاز آخر.
+          </p>
+
+          {defaultServerUrl() && (
+            <p className="text-[11.5px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2 mb-3">
+              العنوان الافتراضي المضمَّن في هذه النسخة: <span dir="ltr">{defaultServerUrl()}</span>
+            </p>
+          )}
+
+          <Field label="عنوان الخادم">
+            <input
+              className="input"
+              dir="ltr"
+              value={serverVal}
+              onChange={(e) => { setServerVal(e.target.value); setServerMsg(null); }}
+              placeholder="https://example.sandbox.novita.ai"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+
+          {serverMsg && (
+            <p className={`mt-2 text-[12px] font-bold ${serverMsg.ok ? 'text-emerald-700' : 'text-red-600'}`}>
+              {serverMsg.text}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2 mt-4">
+            <button
+              className="btn-ghost"
+              disabled={serverTesting}
+              onClick={async () => {
+                let target = (serverVal || '').trim();
+                if (!/^https?:\/\//i.test(target)) target = 'https://' + target;
+                target = target.replace(/\/+$/, '');
+                setServerTesting(true);
+                setServerMsg(null);
+                try {
+                  const ctrl = new AbortController();
+                  const t = setTimeout(() => ctrl.abort(), 12000);
+                  const res = await fetch(`${target}/api/health`, { signal: ctrl.signal });
+                  clearTimeout(t);
+                  const data = await res.json().catch(() => ({}));
+                  setServerMsg(res.ok && data?.ok
+                    ? { ok: true, text: 'تم الاتصال بالخادم بنجاح ✅' }
+                    : { ok: false, text: 'الخادم ردّ لكن البيانات غير متوقعة' });
+                } catch {
+                  setServerMsg({ ok: false, text: 'تعذّر الوصول للخادم — تحقّق من العنوان والإنترنت' });
+                } finally {
+                  setServerTesting(false);
+                }
+              }}
+            >
+              {serverTesting ? 'جارٍ الاختبار...' : 'اختبار الاتصال'}
+            </button>
+            <button
+              className="btn-primary"
+              onClick={() => setConfirmServer(true)}
+              disabled={!serverVal.trim()}
+            >
+              حفظ العنوان
+            </button>
+            <button
+              className="btn-soft"
+              onClick={() => { setServerVal(defaultServerUrl()); setServerMsg(null); }}
+              disabled={!defaultServerUrl()}
+            >
+              استعادة الافتراضي
+            </button>
+          </div>
+
+          <div className="mt-5 pt-4 border-t border-ink-100">
+            <p className="text-[11.5px] text-ink-500 leading-relaxed">
+              <strong className="text-ink-700">ملاحظة:</strong> بعد حفظ العنوان سيُعاد تحميل التطبيق.
+              البيانات المسجّلة على الخادم تبقى كما هي، أما البيانات المؤقتة على الجهاز فتُحدَّث من الخادم.
+            </p>
+          </div>
+        </Card>
+      )}
+
+      <Confirm
+        open={confirmServer}
+        title="تغيير عنوان الخادم"
+        message="سيُعاد تحميل التطبيق لاستخدام العنوان الجديد. هل تريد المتابعة؟"
+        confirmText="نعم، تغيير"
+        onConfirm={() => {
+          let target = (serverVal || '').trim().replace(/\/+$/, '');
+          setServerUrl(target);
+          setConfirmServer(false);
+          setTimeout(() => window.location.reload(), 300);
+        }}
+        onCancel={() => setConfirmServer(false)}
+      />
     </div>
   );
 }
