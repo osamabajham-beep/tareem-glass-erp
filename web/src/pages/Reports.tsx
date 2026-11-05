@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Card, Icon, Loading, Empty, Kpi } from '../components/ui';
+import { printDocument } from '../lib/print';
 import {
   fmtNum, fmtMoney, fmtDate, fmtShortDate, monthLabel, startOfMonth, startOfYear, todayISO, downloadCSV,
 } from '../lib/format';
@@ -14,7 +15,7 @@ const PALETTE = ['#1f6b60', '#48a390', '#d9b26a', '#7f8d9b', '#2d8577', '#ab7d2f
 type Tab = 'sales' | 'purchases' | 'financial' | 'inventory' | 'balances';
 
 export default function Reports() {
-  const { currency, toast } = useApp();
+  const { currency, toast, settings } = useApp();
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(todayISO());
@@ -40,14 +41,14 @@ export default function Reports() {
   ];
 
   return (
-    <div className="space-y-3 max-w-[1500px] mx-auto">
+    <div className="space-y-3 max-w-[1500px] mx-auto print-page">
       <div className="flex flex-wrap items-center justify-between gap-2 no-print">
         <div>
           <h1 className="text-[21px] font-extrabold text-ink-900">مركز التقارير</h1>
           <p className="text-[12px] text-ink-400 mt-0.5">تقارير تفصيلية قابلة للطباعة والتصدير</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-ghost btn-sm" onClick={() => window.print()}><Icon name="print" size={14} /> طباعة</button>
+          <button className="btn-ghost btn-sm" onClick={() => printDocument()}><Icon name="print" size={14} /> طباعة</button>
         </div>
       </div>
 
@@ -71,6 +72,22 @@ export default function Reports() {
 
       {loading ? <Card><Loading rows={8} /></Card> : (
         <div className="print-area space-y-3">
+          <div className="print-doc-header">
+            <div className="flex items-start justify-between gap-4 pb-2 mb-3 border-b-2 border-ink-800">
+              <div>
+                <p className="text-[16px] font-extrabold">{settings.WorkshopName || 'تريم للزجاج'}</p>
+                <p className="text-[10.5px] text-ink-600">
+                  {settings.Address || ''}{settings.Phone ? ` · هاتف: ${settings.Phone}` : ''}
+                </p>
+              </div>
+              <div className="text-left">
+                <p className="text-[12.5px] font-extrabold border border-ink-800 rounded px-2 py-0.5 inline-block">
+                  {TABS.find((t) => t[0] === tab)?.[1] || 'تقرير'}
+                </p>
+                <p className="text-[10.5px] text-ink-600 mt-1">من {fmtDate(from)} إلى {fmtDate(to)}</p>
+              </div>
+            </div>
+          </div>
           {tab === 'sales' && data && <SalesReport d={data} currency={currency} from={from} to={to} />}
           {tab === 'purchases' && data && <PurchasesReport d={data} currency={currency} from={from} to={to} />}
           {tab === 'financial' && data && <FinancialReport data={data} currency={currency} from={from} to={to} />}
@@ -103,10 +120,10 @@ function Sales({ d, currency, from, to }: any) {
         <Kpi label="عدد العملاء" value={fmtNum((d.by_customer || []).length, 0)} icon="users" tone="amber" />
       </div>
 
-      <Card className="p-4">
+      <Card className="p-4 no-print">
         <Head title="المبيعات اليومية" from={from} to={to} />
         {chart.length === 0 ? <Empty msg="لا توجد مبيعات" /> : (
-          <ResponsiveContainer width="100%" height={240}>
+          <ResponsiveContainer className="no-print" width="100%" height={240}>
             <AreaChart data={chart} margin={{ top: 4, right: 6, left: -18, bottom: 0 }}>
               <defs>
                 <linearGradient id="r1" x1="0" y1="0" x2="0" y2="1">
@@ -125,9 +142,9 @@ function Sales({ d, currency, from, to }: any) {
       </Card>
 
       {monthData.length > 1 && (
-        <Card className="p-4">
+        <Card className="p-4 no-print">
           <Head title="المبيعات الشهرية" />
-          <ResponsiveContainer width="100%" height={190}>
+          <ResponsiveContainer className="no-print" width="100%" height={190}>
             <BarChart data={monthData} margin={{ top: 4, right: 6, left: -18, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#eef1f4" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: '#7f8d9b' }} axisLine={false} tickLine={false} />
@@ -157,8 +174,8 @@ function Sales({ d, currency, from, to }: any) {
       <Card className="p-4">
         <Head title="المبيعات حسب التصنيف" />
         {(d.by_category || []).length === 0 ? <Empty msg="لا توجد بيانات" /> : (
-          <div className="grid md:grid-cols-2 gap-4 items-center">
-            <ResponsiveContainer width="100%" height={220}>
+          <div className="grid md:grid-cols-2 gap-4 items-center print:block">
+            <ResponsiveContainer className="no-print" width="100%" height={220}>
               <PieChart>
                 <Pie data={d.by_category} dataKey="total" nameKey="name" innerRadius={45} outerRadius={80} paddingAngle={2} stroke="none">
                   {d.by_category.map((_: any, i: number) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
@@ -197,7 +214,7 @@ function ReportTable({
           <Icon name="download" size={13} /> تصدير
         </button>
       </div>
-      <div className="max-h-[320px] overflow-auto">
+      <div className="max-h-[320px] overflow-auto print-scroll">
         <table className="w-full">
           <thead className="sticky top-0"><tr>{headers.map((h: string) => <th key={h} className="th">{h}</th>)}</tr></thead>
           <tbody>
@@ -223,10 +240,10 @@ function Purchases({ d, currency, from, to }: any) {
         <Kpi label="عدد الموردين" value={fmtNum((d.by_supplier || []).length, 0)} icon="truck" tone="brand" />
         <Kpi label="عدد الأيام" value={fmtNum((d.by_day || []).length, 0)} icon="file" tone="green" />
       </div>
-      <Card className="p-4">
+      <Card className="p-4 no-print">
         <Head title="المشتريات اليومية" from={from} to={to} />
         {(d.by_day || []).length === 0 ? <Empty msg="لا توجد مشتريات" /> : (
-          <ResponsiveContainer width="100%" height={220}>
+          <ResponsiveContainer className="no-print" width="100%" height={220}>
             <BarChart data={d.by_day.map((x: any) => ({ ...x, label: fmtShortDate(x.date) }))} margin={{ top: 4, right: 6, left: -18, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#eef1f4" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: '#7f8d9b' }} axisLine={false} tickLine={false} />

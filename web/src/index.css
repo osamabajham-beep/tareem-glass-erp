@@ -76,10 +76,58 @@ input[type='number'] { -moz-appearance: textfield; }
 @keyframes sk { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 
 /* ================= الطباعة ================= */
+/*
+  آلية العمل:
+  - أي مستند يُطبع (فاتورة / سند / كشف) يُرسم عبر <PrintPortal> داخل .print-portal
+    وهو ابن مباشر لـ <body> وخارج شجرة التطبيق.
+  - تُضاف كلاس .printing-doc على <body> أثناء فتح المعاينة.
+  - وقت الطباعة: عند وجود .printing-doc يُخفى #root بالكامل ويظهر .print-portal فقط.
+  - لو لم يوجد .printing-doc (طباعة صفحة كاملة كالتقارير) نُخفي كل .no-print
+    ونُظهر .print-area كما هو.
+*/
 @media print {
   @page { size: A4 portrait; margin: 10mm; }
-  body { background: #fff !important; }
+
+  html, body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   .no-print { display: none !important; }
+
+  /* --- وضع المستند المستقل (Portal) --- */
+  body.printing-doc #root { display: none !important; }
+  body.printing-doc .print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+  }
+  .print-portal {
+    position: static !important;
+  }
+  .print-portal .print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: #fff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    height: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    z-index: auto !important;
+    display: block !important;
+  }
+  .print-portal .print-overlay > div {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+  }
+
+  /* --- منطقة المستند: بلا ظل/حدود/حواف --- */
   .print-area {
     display: block !important;
     position: static !important;
@@ -88,16 +136,85 @@ input[type='number'] { -moz-appearance: textfield; }
     max-width: none !important;
     box-shadow: none !important;
     border: 0 !important;
+    border-radius: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
+    background: #fff !important;
+    overflow: visible !important;
+    max-height: none !important;
   }
-  .print-overlay { position: static !important; background: #fff !important; inset: auto !important; }
-  .app-shell { display: none !important; }
-  table { page-break-inside: auto; }
-  tr { page-break-inside: avoid; }
+
+  /* في وضع المستند المستقل نُظهر .print-area داخل البورتال حتى لو كان
+     يحمل كلاس no-print بالخطأ */
+  body.printing-doc .print-portal .print-area { display: block !important; }
+
+  /* التقارير/الكشوف المطبوعة من الصفحة نفسها */
+  body:not(.printing-doc) .print-area {
+    padding: 0 !important;
+  }
+
+  /* طباعة صفحة كاملة (تقارير / كشوف): إخفاء القائمة والشريط وتهيئة الورقة */
+  body:not(.printing-doc) .app-shell > aside,
+  body:not(.printing-doc) .app-shell > nav,
+  body:not(.printing-doc) .app-shell > header { display: none !important; }
+  body:not(.printing-doc) .app-shell > div { margin: 0 !important; }
+  body:not(.printing-doc) main { padding: 0 !important; }
+  html, body, #root, .app-shell, .app-shell > div, main {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .print-page { max-width: none !important; margin: 0 !important; }
+  .print-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+    min-width: 0 !important;
+  }
+
+  /* جداول الطباعة */
+  table { page-break-inside: auto; width: 100% !important; min-width: 0 !important; }
+  tr, img { page-break-inside: avoid; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  /* الجداول لا تتجاوز عرض الورقة */
+  .print-area table,
+  .print-scroll table { min-width: 0 !important; width: 100% !important; }
+  .print-area td, .print-area th { white-space: normal !important; }
+
+  /* لا تمرير داخلي وقت الطباعة */
+  .table-wrap, .table-wrap * {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* الألوان تُطبع كما هي */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* إخفاء أدوات الشاشة */
+  .print-overlay .no-print { display: none !important; }
 }
 
 .doc { color: #111; font-size: 12.5px; }
+.doc table { width: 100%; border-collapse: collapse; }
+.print-overlay .print-doc,
+.print-portal .print-doc { color: #111; }
+
+/* الرسوم البيانية لا تُطبع (تخرج فارغة) — نطبع جداولها بدلاً منها */
+@media print {
+  .print-area .card, .print-area .card * { box-shadow: none !important; }
+  .print-area { font-size: 11px !important; }
+  .print-area .td, .print-area .th { padding: 3px 4px !important; font-size: 10.5px !important; }
+}
+
+/* ترويسة الطباعة: مخفية على الشاشة، ظاهرة على الورق فقط */
+.print-doc-header { display: none; }
+@media print {
+  .print-doc-header { display: block !important; }
+}
+
 .doc table { width: 100%; border-collapse: collapse; }
 .doc th, .doc td { border: 1px solid #b9c2c9; padding: 5px 6px; }
 .doc th { background: #eef2f4; font-size: 11.5px; }

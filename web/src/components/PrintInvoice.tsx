@@ -1,9 +1,20 @@
-import React from 'react';
-import { fmtNum, fmtQty, fmtDate, fmtDateTime } from '../lib/format';
+import React, { useEffect } from 'react';
+import { fmtNum, fmtQty, fmtDate } from '../lib/format';
+import { usePrintMode, usePrintTitle, printDocument } from '../lib/print';
+import PrintPortal from './PrintPortal';
 
 export default function PrintInvoice({
   invoice, onClose, settings, currency,
 }: { invoice: any; onClose: () => void; settings: any; currency: string }) {
+  usePrintMode(true);
+  usePrintTitle(invoice ? `${invoice.inv_no} — ${invoice.cust_name || 'فاتورة'}` : undefined);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, [onClose]);
+
   if (!invoice) return null;
   const items = invoice.items || [];
   const totalArea = items.filter((i: any) => i.method === 'AREA').reduce((s: number, i: any) => s + (i.qty || 0), 0);
@@ -11,13 +22,14 @@ export default function PrintInvoice({
   const remaining = invoice.remaining ?? (invoice.net - received);
 
   return (
-    <div className="print-overlay fixed inset-0 z-[100] bg-ink-950/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6">
+    <PrintPortal>
+    <div className="print-overlay fixed inset-0 z-[100] bg-ink-950/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6" dir="rtl">
       <div className="max-w-[820px] mx-auto">
         <div className="no-print flex items-center justify-between gap-2 mb-3 bg-white rounded-xl p-2.5 shadow-lift sticky top-2 z-10">
           <p className="text-[12.5px] font-bold text-ink-600">معاينة الطباعة — {invoice.inv_no}</p>
           <div className="flex gap-2">
             <button className="btn-ghost btn-sm" onClick={onClose}>إغلاق</button>
-            <button className="btn-primary btn-sm" onClick={() => window.print()}>
+            <button className="btn-primary btn-sm" onClick={() => printDocument()}>
               طباعة / PDF
             </button>
           </div>
@@ -148,5 +160,6 @@ export default function PrintInvoice({
         </div>
       </div>
     </div>
+    </PrintPortal>
   );
 }

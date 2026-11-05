@@ -1,22 +1,33 @@
 import React, { useEffect } from 'react';
-import { api } from '../lib/api';
-import { fmtNum, fmtQty, fmtDate, fmtMoney } from '../lib/format';
+import { fmtNum, fmtDate } from '../lib/format';
+import { usePrintMode, usePrintTitle, printDocument } from '../lib/print';
+import PrintPortal from './PrintPortal';
 
 export function VoucherPrint({
   voucher, onClose, settings, currency,
 }: { voucher: any; onClose: () => void; settings: any; currency: string }) {
+  usePrintMode(true);
+  usePrintTitle(`${voucher.voucher_no || 'سند'} — ${voucher.vtype === 'receipt' ? 'سند قبض' : 'سند صرف'}`);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, [onClose]);
+
   const isReceipt = voucher.vtype === 'receipt';
   const allocs = voucher.allocations || [];
   const allocTotal = allocs.reduce((s: number, a: any) => s + (a.amount || 0), 0);
 
   return (
-    <div className="print-overlay fixed inset-0 z-[100] bg-ink-950/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6">
+    <PrintPortal>
+    <div className="print-overlay fixed inset-0 z-[100] bg-ink-950/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6" dir="rtl">
       <div className="max-w-[760px] mx-auto">
         <div className="no-print flex items-center justify-between gap-2 mb-3 bg-white rounded-xl p-2.5 shadow-lift sticky top-2 z-10">
           <p className="text-[12.5px] font-bold text-ink-600">معاينة السند — {voucher.voucher_no}</p>
           <div className="flex gap-2">
             <button className="btn-ghost btn-sm" onClick={onClose}>إغلاق</button>
-            <button className="btn-primary btn-sm" onClick={() => window.print()}>طباعة / PDF</button>
+            <button className="btn-primary btn-sm" onClick={() => printDocument()}>طباعة / PDF</button>
           </div>
         </div>
 
@@ -111,6 +122,7 @@ export function VoucherPrint({
         </div>
       </div>
     </div>
+    </PrintPortal>
   );
 }
 

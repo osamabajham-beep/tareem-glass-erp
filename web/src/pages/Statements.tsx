@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApp } from '../lib/store';
-import { Card, Icon, Loading, Empty, Confirm } from '../components/ui';
-import { fmtNum, fmtDate, fmtMoney, todayISO, startOfYear, downloadCSV } from '../lib/format';
+import { Card, Icon, Loading, Empty } from '../components/ui';
+import { fmtNum, fmtDate, todayISO, startOfYear, downloadCSV } from '../lib/format';
+import { printDocument } from '../lib/print';
 
 export default function Statements() {
   const { currency, settings, toast } = useApp();
@@ -56,7 +57,7 @@ export default function Statements() {
   const isCust = kind === 'customer';
 
   return (
-    <div className="space-y-3 max-w-[1400px] mx-auto">
+    <div className="space-y-3 max-w-[1400px] mx-auto print-page">
       <div className="flex flex-wrap items-center justify-between gap-2 no-print">
         <div>
           <h1 className="text-[21px] font-extrabold text-ink-900">كشوف الحساب</h1>
@@ -64,7 +65,7 @@ export default function Statements() {
         </div>
         <div className="flex gap-2">
           <button className="btn-ghost btn-sm" onClick={exportCsv} disabled={!data}><Icon name="download" size={14} /> تصدير</button>
-          <button className="btn-primary btn-sm" onClick={() => window.print()} disabled={!data}><Icon name="print" size={14} /> طباعة / PDF</button>
+          <button className="btn-primary btn-sm" onClick={() => printDocument()} disabled={!data}><Icon name="print" size={14} /> طباعة / PDF</button>
         </div>
       </div>
 
@@ -114,7 +115,7 @@ export default function Statements() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto print-scroll">
             <table className="w-full min-w-[720px]">
               <thead>
                 <tr>
@@ -169,6 +170,10 @@ export default function Statements() {
               {data.closing < -0.01 && (isCust ? ' (رصيد دائن للعميل)' : ' (دفعة مقدمة)')}
             </span>
           </div>
+
+          <p className="mt-6 text-[10.5px] text-ink-400 text-center border-t border-ink-100 pt-2">
+            {settings.WorkshopName} — كشف حساب صادر إلكترونياً
+          </p>
         </Card>
       )}
     </div>
