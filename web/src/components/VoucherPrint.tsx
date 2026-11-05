@@ -27,7 +27,7 @@ export function VoucherPrint({
           <p className="text-[12.5px] font-bold text-ink-600">معاينة السند — {voucher.voucher_no}</p>
           <div className="flex gap-2">
             <button className="btn-ghost btn-sm" onClick={onClose}>إغلاق</button>
-            <button className="btn-primary btn-sm" onClick={() => printDocument()}>طباعة / PDF</button>
+            <button className="btn-primary btn-sm" onClick={() => printDocument(voucher.voucher_no ? `${voucher.voucher_no} — سند` : undefined)}>طباعة / PDF</button>
           </div>
         </div>
 

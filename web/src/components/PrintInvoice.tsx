@@ -39,7 +39,7 @@ export default function PrintInvoice({
                 واتساب
               </button>
             ) : null}
-            <button className="btn-primary btn-sm" onClick={() => printDocument()}>
+            <button className="btn-primary btn-sm" onClick={() => printDocument(`${invoice.inv_no} — ${invoice.cust_name || 'فاتورة'}`)}>
               طباعة / PDF
             </button>
           </div>

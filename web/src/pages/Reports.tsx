@@ -50,7 +50,7 @@ export default function Reports() {
           <p className="text-[12px] text-ink-400 mt-0.5">تقارير تفصيلية قابلة للطباعة والتصدير</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-ghost btn-sm" onClick={() => printDocument()}><Icon name="print" size={14} /> طباعة</button>
+          <button className="btn-ghost btn-sm" onClick={() => printDocument('تقرير — تريم للزجاج')}><Icon name="print" size={14} /> طباعة</button>
         </div>
       </div>
 

@@ -76,7 +76,7 @@ export default function Statements() {
             onClick={() => openWhatsApp(data.party.phone, statementMessage(data, { partyName: data.party.name, from, to }, settings, currency))}
             title={data?.party?.phone ? 'إرسال الكشف عبر واتساب' : 'لا يوجد رقم هاتف للطرف'}
           ><Icon name="whatsapp" size={14} /> واتساب</button>
-          <button className="btn-primary btn-sm" onClick={() => printDocument()} disabled={!data}><Icon name="print" size={14} /> طباعة / PDF</button>
+          <button className="btn-primary btn-sm" onClick={() => printDocument(data ? `كشف حساب — ${data.party?.name || ''}` : undefined)} disabled={!data}><Icon name="print" size={14} /> طباعة / PDF</button>
         </div>
       </div>
 
