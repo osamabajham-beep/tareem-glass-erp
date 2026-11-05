@@ -18,6 +18,7 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import Users from './pages/Users';
 import Migration from './pages/Migration';
+import Backup from './pages/Backup';
 
 function Guard({ perm, children }: { perm?: string; children: React.ReactNode }) {
   const { user, can, loading } = useApp();
@@ -70,6 +71,7 @@ export default function App() {
       <Route path="/settings" element={<Guard perm="settings_view"><Settings /></Guard>} />
       <Route path="/users" element={<Guard perm="*"><Users /></Guard>} />
       <Route path="/migration" element={<Guard perm="*"><Migration /></Guard>} />
+      <Route path="/backup" element={<Guard perm="settings_view"><Backup /></Guard>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

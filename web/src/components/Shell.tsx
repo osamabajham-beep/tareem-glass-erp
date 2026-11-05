@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { to: '/reports', label: 'التقارير', icon: 'report', perm: 'reports', group: 'الحسابات' },
   { to: '/migration', label: 'استيراد Excel', icon: 'upload', perm: '*', group: 'النظام' },
   { to: '/settings', label: 'الإعدادات', icon: 'settings', perm: 'settings_view', group: 'النظام' },
+  { to: '/backup', label: 'النسخ الاحتياطي', icon: 'backup', perm: 'settings_view', group: 'النظام' },
   { to: '/users', label: 'المستخدمون', icon: 'users', perm: '*', group: 'النظام' },
 ];
 
@@ -41,6 +42,7 @@ const BREADCRUMB: Record<string, string[]> = {
   '/reports': ['الحسابات', 'مركز التقارير'],
   '/migration': ['النظام', 'استيراد Excel'],
   '/settings': ['النظام', 'الإعدادات'],
+  '/backup': ['النظام', 'النسخ الاحتياطي'],
   '/users': ['النظام', 'المستخدمون'],
 };
 

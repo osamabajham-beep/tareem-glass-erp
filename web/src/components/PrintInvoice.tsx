@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { fmtNum, fmtQty, fmtDate } from '../lib/format';
 import { usePrintMode, usePrintTitle, printDocument } from '../lib/print';
+import { invoiceMessage, openWhatsApp } from '../lib/whatsapp';
 import PrintPortal from './PrintPortal';
 
 export default function PrintInvoice({
@@ -29,6 +30,15 @@ export default function PrintInvoice({
           <p className="text-[12.5px] font-bold text-ink-600">معاينة الطباعة — {invoice.inv_no}</p>
           <div className="flex gap-2">
             <button className="btn-ghost btn-sm" onClick={onClose}>إغلاق</button>
+            {invoice.phone ? (
+              <button
+                className="btn-soft btn-sm !bg-emerald-50 !text-emerald-700 hover:!bg-emerald-100"
+                onClick={() => openWhatsApp(invoice.phone, invoiceMessage(invoice, settings, currency))}
+                title={`إرسال إلى ${invoice.phone}`}
+              >
+                واتساب
+              </button>
+            ) : null}
             <button className="btn-primary btn-sm" onClick={() => printDocument()}>
               طباعة / PDF
             </button>

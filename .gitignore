@@ -7,3 +7,8 @@ data/*.db-*
 __pycache__/
 web/output/
 web/*.mjs
+web/android/app/build/
+web/android/.gradle/
+web/android/build/
+web/node_modules/.cache/
+dist_apk/

@@ -1,0 +1,20 @@
+{
+  "name": "tareem_20261105_180021_اختبار.db",
+  "created_at": 1793901621.288333,
+  "size": 237568,
+  "size_h": "232.0 KB",
+  "reason": "اختبار",
+  "invoices": 8,
+  "count": 8,
+  "customers": 1,
+  "suppliers": 1,
+  "products": 3,
+  "vouchers": 1,
+  "purchases": 0,
+  "metadata": {
+    "invoices": 8,
+    "customers": 1,
+    "products": 3,
+    "vouchers": 1
+  }
+}

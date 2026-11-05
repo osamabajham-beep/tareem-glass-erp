@@ -8,6 +8,7 @@ import {
 } from '../lib/format';
 import PrintInvoice from '../components/PrintInvoice';
 import { useAutoRefresh } from '../lib/refresh';
+import { invoiceMessage, openWhatsApp, reminderMessage } from '../lib/whatsapp';
 
 export default function Invoices() {
   const { currency, settings, toast, user } = useApp();
@@ -58,6 +59,29 @@ export default function Invoices() {
     } catch (e: any) { alert(e.message); }
   };
   const [ready, setPrintReady] = useState<any>(null);
+
+  /** إرسال الفاتورة كاملة عبر واتساب */
+  const sendWhatsApp = async (r: any) => {
+    if (!r.phone) {
+      toast('لا يوجد رقم هاتف لهذا العميل — أضِفه من شاشة العملاء', 'error');
+      return;
+    }
+    try {
+      const full = r.items ? r : (await api.get(`invoices/${r.id}`)).invoice;
+      openWhatsApp(r.phone, invoiceMessage(full, settings, currency));
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
+  /** تذكير ودّي بالمتبقي */
+  const sendReminder = (r: any) => {
+    if (!r.phone) {
+      toast('لا يوجد رقم هاتف لهذا العميل', 'error');
+      return;
+    }
+    openWhatsApp(r.phone, reminderMessage(r, settings, currency));
+  };
 
   const doCancel = async (inv: any) => {
     try {
@@ -155,6 +179,16 @@ export default function Invoices() {
                           <button title="طباعة" onClick={() => openPrint(r.id)} className="w-7 h-7 rounded-lg hover:bg-ink-100 text-ink-500 flex items-center justify-center">
                             <Icon name="print" size={14} />
                           </button>
+                          {!cancelled && (
+                            <button title="إرسال واتساب" onClick={() => sendWhatsApp(r)} className="w-7 h-7 rounded-lg hover:bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                              <Icon name="whatsapp" size={14} />
+                            </button>
+                          )}
+                          {!cancelled && r.remaining > 0.01 && (
+                            <button title="تذكير بالسداد" onClick={() => sendReminder(r)} className="w-7 h-7 rounded-lg hover:bg-amber-50 text-amber-600 flex items-center justify-center">
+                              <Icon name="bell" size={14} />
+                            </button>
+                          )}
                           {!cancelled && (
                             <button title="تعديل" onClick={() => nav(`/invoices/${r.id}/edit`)} className="w-7 h-7 rounded-lg hover:bg-ink-100 text-ink-500 flex items-center justify-center">
                               <Icon name="edit" size={14} />

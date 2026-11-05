@@ -20,6 +20,7 @@ from db import (  # noqa: E402
     consume_number, next_number, sync_sequence, audit, rows_to_dicts,
 )
 import accounts as acc  # noqa: E402
+import backup as bk  # noqa: E402
 from migrate import migrate_from_json  # noqa: E402
 
 WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "dist")
@@ -292,6 +293,10 @@ class Handler(BaseHTTPRequestHandler):
         # تُستخدم للتحديث الذكي بين الأجهزة: الواجهة تسأل "هل تغيّر شيء؟"
         if head == "changes" and method == "GET":
             return self._changes()
+
+        # ---------------------------------------------------- النسخ الاحتياطي
+        if head == "backups":
+            return self._backups(method, sub, ident, user, conn)
 
         if head == "users":
             return self._users(method, sub, ident, user, conn)
@@ -1197,6 +1202,90 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError("عملية غير مدعومة", 405)
 
     # ------------------------------------------------ statements
+    # ---------------------------------------------- backups
+    def _backups(self, method, sub, ident, user, conn):
+        """إدارة النسخ الاحتياطية: عرض/إنشاء/تنزيل/استعادة/حذف."""
+        self._require(user, "settings_view")
+
+        # ---------- تنزيل ملف نسخة (يرجع الملف نفسه لا JSON)
+        if method == "GET" and sub == "download" and ident:
+            import os as _os
+            name = unquote(ident)
+            if "/" in name or "\\" in name or ".." in name:
+                raise ApiError("اسم ملف غير صالح")
+            full = _os.path.join(bk.BACKUP_DIR, name)
+            if not _os.path.exists(full):
+                raise ApiError("النسخة غير موجودة", 404)
+            with open(full, "rb") as f:
+                data = f.read()
+            audit(conn, user["username"], "download", "backup", name)
+            import urllib.parse as _up
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="backup.db"; filename*=UTF-8\'\'%s' % _up.quote(name),
+            )
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except BrokenPipeError:
+                pass
+            return None
+
+        # ---------- الحالة والإحصاءات
+        if sub == "stats":
+            return {
+                **bk.stats(),
+                "settings": {
+                    "BackupAuto": get_setting(conn, "BackupAuto", "نعم"),
+                    "BackupFreq": get_setting(conn, "BackupFreq", "daily"),
+                    "BackupHour": get_setting(conn, "BackupHour", "23"),
+                    "BackupKeep": get_setting(conn, "BackupKeep", "30"),
+                },
+            }
+
+        # ---------- القائمة
+        if method == "GET" and not sub:
+            return {"items": bk.list_backups()}
+
+        # ---------- إنشاء نسخة
+        if method == "POST" and not sub:
+            body = self._json_body() if (self.headers.get("Content-Length") or "0") != "0" else {}
+            keep = fint(body.get("keep"), fint(get_setting(conn, "BackupKeep", "30"), 30))
+            info = bk.create_backup(reason=body.get("reason") or "يدوي", keep=keep)
+            audit(conn, user["username"], "create", "backup", info["name"])
+            return {"ok": True, "backup": info}
+
+        # ---------- حذف نسخة
+        if method == "DELETE" and ident:
+            name = unquote(ident)
+            bk.delete_backup(name)
+            audit(conn, user["username"], "delete", "backup", name)
+            return {"ok": True}
+
+        # ---------- استعادة نسخة
+        if method == "POST" and sub == "restore" and ident:
+            name = unquote(ident)
+            res = bk.restore_backup(name)
+            audit(conn, user["username"], "restore", "backup", name)
+            return res
+
+        # ---------- حفظ إعدادات الجدولة
+        if method == "POST" and sub == "settings":
+            body = self._json_body()
+            allowed = ("BackupAuto", "BackupFreq", "BackupHour", "BackupKeep")
+            for k in allowed:
+                if k in body:
+                    set_setting(conn, k, str(body[k]))
+            audit(conn, user["username"], "update", "settings", "backup", body)
+            return {"ok": True, "settings": {k: get_setting(conn, k, "") for k in allowed}}
+
+        raise ApiError("عملية نسخ احتياطي غير معروفة", 404)
+
     def _statements(self, method, sub, ident, user, conn):
         self._require(user, "statements")
         if method != "GET":
@@ -1350,6 +1439,11 @@ def preview_migration(conn, payload):
 def main():
     port = int(os.environ.get("PORT", "5060"))
     init_db()
+    # جدولة النسخ الاحتياطي التلقائي (تعمل في الخلفية، تتحقق من الإعدادات كل دقيقة)
+    try:
+        bk.start_scheduler()
+    except Exception:
+        pass
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Tareem ERP server running on http://0.0.0.0:{port}")
     server.serve_forever()

@@ -6,6 +6,7 @@ import { Card, Icon, Loading, Empty } from '../components/ui';
 import { fmtNum, fmtDate, todayISO, startOfYear, downloadCSV } from '../lib/format';
 import { printDocument } from '../lib/print';
 import { useAutoRefresh } from '../lib/refresh';
+import { openWhatsApp, statementMessage } from '../lib/whatsapp';
 
 export default function Statements() {
   const { currency, settings, toast } = useApp();
@@ -69,6 +70,12 @@ export default function Statements() {
         </div>
         <div className="flex gap-2">
           <button className="btn-ghost btn-sm" onClick={exportCsv} disabled={!data}><Icon name="download" size={14} /> تصدير</button>
+          <button
+            className="btn-soft btn-sm !bg-emerald-50 !text-emerald-700 hover:!bg-emerald-100"
+            disabled={!data || !data?.party?.phone}
+            onClick={() => openWhatsApp(data.party.phone, statementMessage(data, { partyName: data.party.name, from, to }, settings, currency))}
+            title={data?.party?.phone ? 'إرسال الكشف عبر واتساب' : 'لا يوجد رقم هاتف للطرف'}
+          ><Icon name="whatsapp" size={14} /> واتساب</button>
           <button className="btn-primary btn-sm" onClick={() => printDocument()} disabled={!data}><Icon name="print" size={14} /> طباعة / PDF</button>
         </div>
       </div>

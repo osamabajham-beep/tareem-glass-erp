@@ -6,6 +6,7 @@ import VoucherForm from './VoucherForm';
 import VoucherPrintModal from './VoucherPrintModal';
 import { fmtNum, fmtDate, fmtMoney, todayISO, downloadCSV } from '../lib/format';
 import { useAutoRefresh } from '../lib/refresh';
+import { openWhatsApp, voucherMessage } from '../lib/whatsapp';
 
 export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }) {
   const { currency, toast, settings, user } = useApp();
@@ -39,6 +40,17 @@ export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }
     try {
       const r = await api.get(`vouchers/${id}`);
       setPrint(r.voucher);
+    } catch (e: any) { toast(e.message, 'error'); }
+  };
+
+  /** إرسال السند عبر واتساب لرقم الطرف */
+  const sendWhatsApp = async (row: any) => {
+    try {
+      const full = await api.get(`vouchers/${row.id}`);
+      const v = full.voucher || {};
+      const phone = v.party_phone || row.party_phone || '';
+      if (!phone) { toast('لا يوجد رقم هاتف مسجّل لهذا الطرف', 'error'); return; }
+      openWhatsApp(phone, voucherMessage(v, settings, currency));
     } catch (e: any) { toast(e.message, 'error'); }
   };
 
@@ -118,6 +130,7 @@ export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }
                     <td className="td">
                       <div className="flex gap-1">
                         <button onClick={() => printVoucher(r.id)} title="طباعة" className="w-7 h-7 rounded-lg hover:bg-ink-100 text-ink-500 flex items-center justify-center"><Icon name="print" size={14} /></button>
+                        <button onClick={() => sendWhatsApp(r)} title="إرسال واتساب" className="w-7 h-7 rounded-lg hover:bg-emerald-50 text-emerald-600 flex items-center justify-center"><Icon name="whatsapp" size={14} /></button>
                         {r.status === 'active' && user?.role === 'admin' && (
                           <button onClick={() => setCancel(r)} title="إلغاء" className="w-7 h-7 rounded-lg hover:bg-red-50 text-ink-400 hover:text-red-600 flex items-center justify-center"><Icon name="trash" size={14} /></button>
                         )}
