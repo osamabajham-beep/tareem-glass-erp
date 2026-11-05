@@ -68,19 +68,19 @@ export default function Invoices() {
     }
     try {
       const full = r.items ? r : (await api.get(`invoices/${r.id}`)).invoice;
-      openWhatsApp(r.phone, invoiceMessage(full, settings, currency));
+      await openWhatsApp(r.phone, invoiceMessage(full, settings, currency));
     } catch (e: any) {
       toast(e.message, 'error');
     }
   };
 
   /** تذكير ودّي بالمتبقي */
-  const sendReminder = (r: any) => {
+  const sendReminder = async (r: any) => {
     if (!r.phone) {
       toast('لا يوجد رقم هاتف لهذا العميل', 'error');
       return;
     }
-    openWhatsApp(r.phone, reminderMessage(r, settings, currency));
+    await openWhatsApp(r.phone, reminderMessage(r, settings, currency));
   };
 
   const doCancel = async (inv: any) => {

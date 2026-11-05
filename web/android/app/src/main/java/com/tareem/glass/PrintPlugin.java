@@ -1,15 +1,20 @@
 package com.tareem.glass;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.WebResourceRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -18,18 +23,16 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * جسر طباعة أصلي لأندرويد.
+ * إضافة أصلية تجمع الوظائف التي لا يعمل بها WebView في أندرويد:
  *
- * لماذا؟
- *  WebView في أندرويد لا ينفّذ window.print() (الدالة موجودة لكنها لا تفعل شيئًا).
- *  لذلك نستخدم PrintManager + PrintDocumentAdapter لفتح مربع حوار الطباعة الأصلي
- *  الذي يشمل الطابعات (WiFi / بلوتوث / USB) وخدمة "حفظ كـ PDF".
+ *  1) الطباعة: window.print() معطّلة تمامًا داخل WebView، فنستخدم PrintManager.
+ *  2) فتح الروابط الخارجية (واتساب): window.open لا تفتح نافذة جديدة لأن
+ *     onCreateWindow غير مطبّق، فنستخدم Intent.ACTION_VIEW.
  *
- * الطريقة:
- *  نستقبل من الواجهة HTML مستند الطباعة الجاهز (المستخرج من .print-area)
- *  مع وسوم الـ CSS، ونحمّله في WebView منفصل ومخفي، ثم نطبع هذا المستند وحده.
- *  ميزة ذلك: لا تُطبع واجهة التطبيق إطلاقًا، ولا نعتمد على قواعد @media print،
- *  والمقاس ثابت A4 مهما كان حجم شاشة الجهاز.
+ * ملاحظة مهمة عن الطباعة:
+ *  createPrintDocumentAdapter يعطي صفحات بيضاء إذا كان الـ WebView غير مرتبط
+ *  بشجرة الواجهة أو بلا أبعاد. لذلك نُضيفه إلى الجذر بأبعاد A4 حقيقية
+ *  (شفاف ومُزاح خارج الشاشة) قبل الطباعة.
  */
 @CapacitorPlugin(name = "NativePrint")
 public class PrintPlugin extends Plugin {
@@ -37,8 +40,16 @@ public class PrintPlugin extends Plugin {
     /** هامش 10 ملم تقريبًا (وحدة PrintAttributes = 1/1000 بوصة) */
     private static final int MARGIN_MILS = 394;
 
-    /** نحتفظ بالـ WebView المؤقت حتى لا يُجمع كنسة قبل أن تنتهي الطباعة */
+    /** مقاس A4 بالبكسل عند 96dpi */
+    private static final int A4_W_CSS = 794;
+    private static final int A4_H_CSS = 1123;
+
     private WebView printWebView;
+    private FrameLayout printHolder;
+
+    /* ------------------------------------------------------------------ */
+    /*  الطباعة                                                           */
+    /* ================================================================== */
 
     @PluginMethod
     public void isAvailable(PluginCall call) {
@@ -49,8 +60,8 @@ public class PrintPlugin extends Plugin {
     }
 
     /**
-     * يطبع مستند HTML مستقل.
-     * @param call يحتاج: { html: string, jobName?: string }
+     * يطبع مستند HTML مستقلًا.
+     * @param call { html: string, jobName?: string }
      */
     @PluginMethod
     public void printHtml(PluginCall call) {
@@ -66,15 +77,15 @@ public class PrintPlugin extends Plugin {
 
         getActivity().runOnUiThread(() -> {
             try {
-                PrintManager printManager =
+                final PrintManager printManager =
                         (PrintManager) getContext().getSystemService(Context.PRINT_SERVICE);
                 if (printManager == null) {
                     call.reject("خدمة الطباعة غير متاحة على هذا الجهاز");
                     return;
                 }
 
-                // نُنشئ WebView منفصلًا (غير مرئي) لهذا المستند فقط
-                destroyPrintWebView();
+                detachPrintView();
+
                 final WebView wv = new WebView(getActivity());
                 printWebView = wv;
 
@@ -82,6 +93,8 @@ public class PrintPlugin extends Plugin {
                 s.setJavaScriptEnabled(false);
                 s.setLoadsImagesAutomatically(true);
                 s.setBlockNetworkLoads(false);
+                s.setUseWideViewPort(true);
+                s.setLoadWithOverviewMode(false);
 
                 String baseUrl = "https://localhost/";
                 try {
@@ -91,53 +104,36 @@ public class PrintPlugin extends Plugin {
                     // نُكمل بالعنوان الافتراضي
                 }
 
+                // نُرفق الـ WebView بأبعاد A4 حقيقية — بلا ذلك تخرج الصفحة بيضاء
+                attachA4(wv);
+
+                final String finalBaseUrl = baseUrl;
+                final boolean[] printed = {false};
                 wv.setWebViewClient(new WebViewClient() {
                     @Override
-                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                        return true; // لا تنقّل داخل مستند الطباعة
+                    public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                        return true;
                     }
 
                     @Override
                     public void onPageFinished(WebView view, String url) {
                         super.onPageFinished(view, url);
-                        // مهلة قصيرة لضمان اكتمال رسم الجداول والخطوط
-                        view.postDelayed(() -> {
-                            try {
-                                PrintDocumentAdapter adapter =
-                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
-                                                ? view.createPrintDocumentAdapter(jobName)
-                                                : view.createPrintDocumentAdapter();
-
-                                PrintAttributes attrs = new PrintAttributes.Builder()
-                                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                                        .setMinMargins(new PrintAttributes.Margins(
-                                                MARGIN_MILS, MARGIN_MILS, MARGIN_MILS, MARGIN_MILS))
-                                        .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-                                        .setResolution(new PrintAttributes.Resolution(
-                                                "300dpi", "300dpi", 300, 300))
-                                        .build();
-
-                                printManager.print(jobName, adapter, attrs);
-
-                                JSObject ret = new JSObject();
-                                ret.put("ok", true);
-                                call.resolve(ret);
-                            } catch (Exception e) {
-                                call.reject("تعذر بدء الطباعة: " + e.getMessage(), e);
-                            }
-                        }, 450);
+                        if (printed[0]) return;
+                        printed[0] = true;
+                        // مهلة لضمان رسم الجداول والخطوط قبل بدء الطباعة
+                        view.postDelayed(() -> doPrint(printManager, view, jobName, call), 700);
                     }
                 });
 
-                // نضيفه إلى الشجرة (بعرض/ارتفاع صفري) لأن بعض إصدارات أندرويد
-                // تحتاج WebView مرتبطًا بواجهة لعرض المستند بشكل صحيح
-                ViewGroup root = getActivity().findViewById(android.R.id.content);
-                if (root != null) {
-                    wv.setVisibility(WebView.INVISIBLE);
-                    wv.layout(0, 0, 0, 0);
-                }
+                wv.setWebChromeClient(new WebChromeClient());
+                wv.loadDataWithBaseURL(finalBaseUrl, html, "text/html", "UTF-8", null);
 
-                wv.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+                // شبكة أمان: لو لم يصل onPageFinished (مثلًا حجب خط خارجي) نطبع بعد 3 ثوان
+                wv.postDelayed(() -> {
+                    if (printed[0]) return;
+                    printed[0] = true;
+                    doPrint(printManager, wv, jobName, call);
+                }, 3000);
 
             } catch (Exception e) {
                 call.reject("تعذر الطباعة: " + e.getMessage(), e);
@@ -145,10 +141,7 @@ public class PrintPlugin extends Plugin {
         });
     }
 
-    /**
-     * يطبع محتوى WebView التطبيق نفسه (خطة بديلة).
-     * يعتمد على قواعد @media print الموجودة في التطبيق.
-     */
+    /** يطبع محتوى WebView التطبيق نفسه (خطة بديلة) */
     @PluginMethod
     public void print(PluginCall call) {
         final String rawName = call.getString("jobName");
@@ -168,47 +161,186 @@ public class PrintPlugin extends Plugin {
                     call.reject("خدمة الطباعة غير متاحة على هذا الجهاز");
                     return;
                 }
-
-                PrintDocumentAdapter adapter =
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
-                                ? webView.createPrintDocumentAdapter(jobName)
-                                : webView.createPrintDocumentAdapter();
-
-                PrintAttributes attrs = new PrintAttributes.Builder()
-                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                        .setMinMargins(new PrintAttributes.Margins(
-                                MARGIN_MILS, MARGIN_MILS, MARGIN_MILS, MARGIN_MILS))
-                        .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-                        .build();
-
-                printManager.print(jobName, adapter, attrs);
-
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                call.resolve(ret);
+                doPrint(printManager, webView, jobName, call);
             } catch (Exception e) {
                 call.reject("تعذر بدء الطباعة: " + e.getMessage(), e);
             }
         });
     }
 
-    private void destroyPrintWebView() {
+    /** ينفّذ الطباعة فعليًا */
+    private void doPrint(PrintManager pm, WebView view, String jobName, PluginCall call) {
+        try {
+            PrintDocumentAdapter adapter =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                            ? view.createPrintDocumentAdapter(jobName)
+                            : view.createPrintDocumentAdapter();
+
+            PrintAttributes attrs = new PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setMinMargins(new PrintAttributes.Margins(
+                            MARGIN_MILS, MARGIN_MILS, MARGIN_MILS, MARGIN_MILS))
+                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                    .setResolution(new PrintAttributes.Resolution("300dpi", "300dpi", 300, 300))
+                    .build();
+
+            pm.print(jobName, adapter, attrs);
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("تعذر بدء الطباعة: " + e.getMessage(), e);
+        }
+    }
+
+    /** يُرفق الـ WebView بشجرة الواجهة بأبعاد A4 (شفاف وخارج الشاشة) */
+    private void attachA4(WebView wv) {
+        float density = getActivity().getResources().getDisplayMetrics().density;
+        int w = Math.round(A4_W_CSS * density);
+        int h = Math.round(A4_H_CSS * density);
+
+        ViewGroup root = getActivity().findViewById(android.R.id.content);
+        if (root == null) return;
+
+        FrameLayout holder = new FrameLayout(getActivity());
+        printHolder = holder;
+        holder.setAlpha(0f);
+        holder.setTranslationX(-20000f);   // بعيدًا عن الشاشة
+        root.addView(holder, new FrameLayout.LayoutParams(w, h));
+        holder.addView(wv, new FrameLayout.LayoutParams(w, h));
+
+        int wSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY);
+        int hSpec = View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY);
+        wv.measure(wSpec, hSpec);
+        wv.layout(0, 0, w, h);
+    }
+
+    private void detachPrintView() {
         try {
             if (printWebView != null) {
-                ViewGroup parent = (ViewGroup) printWebView.getParent();
-                if (parent != null) parent.removeView(printWebView);
+                printWebView.stopLoading();
                 printWebView.destroy();
             }
         } catch (Exception ignored) {
             // تجاهل
-        } finally {
-            printWebView = null;
         }
+        try {
+            if (printHolder != null) {
+                ViewGroup parent = (ViewGroup) printHolder.getParent();
+                if (parent != null) parent.removeView(printHolder);
+            }
+        } catch (Exception ignored) {
+            // تجاهل
+        }
+        printWebView = null;
+        printHolder = null;
     }
 
     @Override
     protected void handleOnDestroy() {
-        destroyPrintWebView();
+        detachPrintView();
         super.handleOnDestroy();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  فتح الروابط الخارجية (واتساب / هاتف / بريد)                        */
+    /* ================================================================== */
+
+    /**
+     * يفتح رابطًا خارجيًا عبر Intent.
+     * @param call { url: string }
+     */
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        final String url = call.getString("url");
+        if (url == null || url.trim().isEmpty()) {
+            call.reject("رابط فارغ");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (ActivityNotFoundException e) {
+            call.reject("لا يوجد تطبيق يفتح هذا الرابط", e);
+        } catch (Exception e) {
+            call.reject("تعذر فتح الرابط: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * يفتح واتساب على رقم معيّن برسالة جاهزة.
+     * يجرّب مخطط whatsapp:// أولًا (يفتح التطبيق مباشرة)، ثم wa.me كبديل.
+     *
+     * @param call { phone: string (دولي بلا +), text: string }
+     */
+    @PluginMethod
+    public void openWhatsApp(PluginCall call) {
+        final String phone = call.getString("phone", "");
+        final String text = call.getString("text", "");
+
+        final String encoded = Uri.encode(text == null ? "" : text);
+
+        // 1) مخطط واتساب المباشر
+        String appUrl = "whatsapp://send?text=" + encoded;
+        if (phone != null && !phone.isEmpty()) {
+            appUrl += "&phone=" + phone;
+        }
+
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(appUrl));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("via", "app");
+            call.resolve(ret);
+            return;
+        } catch (ActivityNotFoundException ignored) {
+            // واتساب غير مثبت — نجرّب الرابط العام
+        } catch (Exception ignored) {
+            // نجرّب الرابط العام
+        }
+
+        // 2) رابط wa.me (يفتح المتصفح أو واتساب ويب)
+        String webUrl = (phone != null && !phone.isEmpty())
+                ? "https://wa.me/" + phone + "?text=" + encoded
+                : "https://wa.me/?text=" + encoded;
+
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("via", "web");
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("تعذّر فتح واتساب — تأكد من تثبيت التطبيق", e);
+        }
+    }
+
+    /** يفتح تطبيق الهاتف على رقم */
+    @PluginMethod
+    public void dial(PluginCall call) {
+        final String phone = call.getString("phone", "");
+        if (phone == null || phone.trim().isEmpty()) {
+            call.reject("رقم فارغ");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.trim()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("تعذّر فتح تطبيق الهاتف", e);
+        }
     }
 }

@@ -33,7 +33,7 @@ export default function PrintInvoice({
             {invoice.phone ? (
               <button
                 className="btn-soft btn-sm !bg-emerald-50 !text-emerald-700 hover:!bg-emerald-100"
-                onClick={() => openWhatsApp(invoice.phone, invoiceMessage(invoice, settings, currency))}
+                onClick={() => { void openWhatsApp(invoice.phone, invoiceMessage(invoice, settings, currency)); }}
                 title={`إرسال إلى ${invoice.phone}`}
               >
                 واتساب

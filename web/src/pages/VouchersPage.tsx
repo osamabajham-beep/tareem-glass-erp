@@ -50,7 +50,7 @@ export default function VouchersPage({ vtype }: { vtype: 'receipt' | 'payment' }
       const v = full.voucher || {};
       const phone = v.party_phone || row.party_phone || '';
       if (!phone) { toast('لا يوجد رقم هاتف مسجّل لهذا الطرف', 'error'); return; }
-      openWhatsApp(phone, voucherMessage(v, settings, currency));
+      await openWhatsApp(phone, voucherMessage(v, settings, currency));
     } catch (e: any) { toast(e.message, 'error'); }
   };
 

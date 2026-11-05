@@ -24,6 +24,8 @@ import backup as bk  # noqa: E402
 from migrate import migrate_from_json  # noqa: E402
 
 WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "dist")
+# مجلد تنزيل ملف الـAPK (بديل احتياطي لو لم يكن الملف داخل dist)
+APK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dist_apk")
 
 ROLES = {"admin", "accountant", "sales", "inventory"}
 PERMS = {
@@ -78,7 +80,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, status, payload=None, content_type="application/json; charset=utf-8", raw=None):
+    def _send(self, status, payload=None, content_type="application/json; charset=utf-8", raw=None,
+              extra_headers=None):
         body = raw if raw is not None else json.dumps(
             payload, ensure_ascii=False, default=str).encode("utf-8")
         if raw is None and not isinstance(body, bytes):
@@ -90,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for _k, _v in extra_headers.items():
+                self.send_header(_k, _v)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -177,13 +183,27 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"message": "الخادم يعمل، لكن مجلد الواجهة dist غير موجود. شغّل npm run build."})
             return
         rel = path.lstrip("/")
+
+        # أي مسار بامتداد ملف (مثل tareem-glass-erp.apk) لا يُحوَّل إلى index.html
+        # حتى لا يستلم المستخدم صفحة HTML بدلًا من الملف المطلوب.
+        wants_file = bool(os.path.splitext(rel)[1])
+
         if rel == "" or not os.path.exists(os.path.join(WEB_DIST, rel)):
+            if wants_file:
+                # ربما الملف في مجلد التنزيلات المنفصل
+                alt = os.path.join(APK_DIR, os.path.basename(rel))
+                if os.path.isfile(alt):
+                    self._send_file(alt, os.path.basename(rel))
+                    return
+                self._send(404, {"error": "الملف غير موجود"})
+                return
             rel = "index.html"
         full = os.path.join(WEB_DIST, rel)
         if os.path.isdir(full):
             full = os.path.join(WEB_DIST, "index.html")
-        ctype = "application/octet-stream"
-        ext = os.path.splitext(full)[1].lower()
+        self._send_file(full, os.path.basename(full))
+
+    def _send_file(self, full, name=""):
         ctype = {
             ".html": "text/html; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
@@ -192,13 +212,24 @@ class Handler(BaseHTTPRequestHandler):
             ".svg": "image/svg+xml",
             ".png": "image/png",
             ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
             ".woff2": "font/woff2",
+            ".woff": "font/woff",
             ".ico": "image/x-icon",
-        }.get(ext, ctype)
+            ".apk": "application/vnd.android.package-archive",
+            ".pdf": "application/pdf",
+            ".txt": "text/plain; charset=utf-8",
+        }.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
         try:
             with open(full, "rb") as f:
                 data = f.read()
-            self._send(200, raw=data, content_type=ctype)
+            extra = {}
+            if full.lower().endswith(".apk"):
+                # المتصفح ينزّله كملف لا يعرضه كنص
+                extra["Content-Disposition"] = 'attachment; filename="%s"' % (name or "app.apk")
+                extra["Cache-Control"] = "no-cache"
+            self._send(200, raw=data, content_type=ctype, extra_headers=extra)
         except FileNotFoundError:
             self._send(404, {"error": "not found"})
 

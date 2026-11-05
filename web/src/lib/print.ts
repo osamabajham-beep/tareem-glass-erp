@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { isNativeApp } from './api';
-import { NativePrint } from './nativePrint';
+import { NativePrint } from './nativeBridge';
 
 /**
  * عند فتح مستند طباعة مستقل (Portal) نضع كلاس على <body>
@@ -204,7 +204,31 @@ export async function printDocument(jobName?: string): Promise<void> {
     }
   }
 
-  // (3) المتصفح
+  // (3) المتصفح — الأفضل: نافذة مستقلة تحتوي المستند وحده ثم نطبعها
+  if (docEl) {
+    try {
+      const html = buildPrintHtml(docEl, name);
+      const win = window.open('', '_blank');
+      if (win && win.document) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        setTimeout(() => {
+          try {
+            win.focus();
+            win.print();
+          } catch {
+            /* تجاهل */
+          }
+        }, 500);
+        return;
+      }
+    } catch {
+      /* نكمل للطباعة المباشرة */
+    }
+  }
+
+  // (4) آخر محاولة: نافذة الطباعة الأصلية للصفحة
   window.print();
 }
 
