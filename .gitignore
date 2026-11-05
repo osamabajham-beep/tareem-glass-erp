@@ -1,0 +1,7 @@
+web/node_modules/
+web/dist/
+web/shots/
+data/*.db
+data/*.db-*
+*.log
+__pycache__/
