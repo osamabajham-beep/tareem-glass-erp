@@ -11,6 +11,16 @@
 
 * { -webkit-tap-highlight-color: transparent; }
 
+/*
+  منع محتوى الجداول العريض من توسيع الشبكة/الصفحة على الجوال.
+  بدونه يأخذ عنصر الشبكة عرض min-content للجدول فينشأ تمرير أفقي للصفحة كلها.
+*/
+.grid > * { min-width: 0; }
+.flex > .min-w-0, .space-y-3 > * { min-width: 0; }
+
+/* الجداول تتمرر داخل حاويتها فقط، لا داخل الصفحة */
+.overflow-auto, .overflow-x-auto { max-width: 100%; }
+
 html, body, #root { height: 100%; }
 
 body {

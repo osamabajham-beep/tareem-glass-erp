@@ -93,18 +93,20 @@ export function Kpi({
   return (
     <div
       onClick={onClick}
-      className={`card p-4 flex items-start justify-between gap-3 transition ${
+      className={`card p-3.5 sm:p-4 flex items-start justify-between gap-2 sm:gap-3 transition ${
         onClick ? 'cursor-pointer hover:shadow-lift hover:-translate-y-0.5' : ''
       }`}
     >
-      <div className="min-w-0">
-        <p className="text-[12px] font-bold text-ink-400 truncate">{label}</p>
-        <p className="text-[20px] font-extrabold text-ink-900 mt-1.5 leading-tight tabular-nums truncate">{value}</p>
-        {hint && <p className="text-[11.5px] text-ink-400 mt-1 truncate">{hint}</p>}
+      <div className="min-w-0 flex-1">
+        <p className="text-[11.5px] sm:text-[12px] font-bold text-ink-400 leading-snug">{label}</p>
+        <p className="text-[16px] sm:text-[20px] font-extrabold text-ink-900 mt-1.5 leading-tight tabular-nums break-words">
+          {value}
+        </p>
+        {hint && <p className="text-[10.5px] sm:text-[11.5px] text-ink-400 mt-1 leading-snug">{hint}</p>}
       </div>
       {icon && (
-        <div className={`w-9 h-9 rounded-xl ring-1 flex items-center justify-center shrink-0 ${tones[tone]}`}>
-          <Icon name={icon} size={17} />
+        <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl ring-1 flex items-center justify-center shrink-0 ${tones[tone]}`}>
+          <Icon name={icon} size={16} />
         </div>
       )}
     </div>
