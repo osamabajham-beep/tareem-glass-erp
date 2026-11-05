@@ -96,15 +96,25 @@ class Handler(BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
 
-    def _json_body(self):
+    def _json_body_safe(self):
+        """يقرأ البيان مرة واحدة ويُخزّنه، لأن _dispatch قد يحتاجه أيضاً."""
+        cached = getattr(self, "_body_cache", None)
+        if cached is not None:
+            return cached
         length = int(self.headers.get("Content-Length") or 0)
         if length == 0:
+            self._body_cache = {}
             return {}
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw.decode("utf-8"))
+            parsed = json.loads(raw.decode("utf-8"))
         except Exception:
             raise ApiError("صيغة JSON غير صحيحة")
+        self._body_cache = parsed if isinstance(parsed, dict) else {}
+        return self._body_cache
+
+    def _json_body(self):
+        return self._json_body_safe()
 
     def _user(self):
         auth = self.headers.get("Authorization") or ""
@@ -221,10 +231,45 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True})
             return
 
+        # ------------------------------------------------ منع التكرار
+        # الأجهزة التي تعمل دون اتصال ترسل client_id فريداً مع كل عملية.
+        # إذا وصلت العملية مرتين (ضاع الرد الأول) نُرجع نفس الرد بلا تنفيذ جديد.
+        cid = ""
+        if method in ("POST", "PUT", "DELETE"):
+            try:
+                peek = self._json_body_safe()
+                cid = str(peek.get("client_id") or "").strip()
+            except Exception:
+                cid = ""
+            if cid:
+                conn0 = connect()
+                try:
+                    row = conn0.execute(
+                        "SELECT response FROM idempotency WHERE client_id=?", (cid,)
+                    ).fetchone()
+                finally:
+                    conn0.close()
+                if row and row["response"]:
+                    try:
+                        self._send(200, json.loads(row["response"]))
+                    except Exception:
+                        self._send(200, {"ok": True, "duplicate": True})
+                    return
+            self._body_cache = peek
+
         conn = connect()
         try:
             conn.execute("BEGIN")
             result = self._dispatch(method, head, parts, user, conn)
+            if cid and result is not None:
+                try:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO idempotency(client_id, endpoint, response, created_at)"
+                        " VALUES(?,?,?,?)",
+                        (cid, route, json.dumps(result, ensure_ascii=False, default=str), now_str()),
+                    )
+                except Exception:
+                    pass
             conn.execute("COMMIT")
             if result is not None:
                 self._send(200, result)

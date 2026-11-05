@@ -63,6 +63,14 @@ export function setToken(t: string | null) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+/** خطأ شبكة (لا يوجد اتصال أو الخادم لا يستجيب) */
+export class NetworkError extends Error {
+  offline = true;
+  constructor(message = 'لا يوجد اتصال بالخادم') {
+    super(message);
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   payload: any;
@@ -100,11 +108,16 @@ async function request<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const token = getApiKey();
   if (token) headers['Authorization'] = 'Bearer ' + token;
 
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e: any) {
+    throw new NetworkError('تعذّر الوصول للخادم');
+  }
   const text = await textOf(res);
   let data: any = null;
   try {
@@ -123,6 +136,13 @@ async function request<T = any>(path: string, opts: Opts = {}): Promise<T> {
   return data as T;
 }
 
+/**
+ * الطلب الخام (بلا كاش ولا طابور) — يستخدمه محرّك المزامنة نفسه.
+ */
+export async function rawRequest<T = any>(path: string, opts: Opts = {}): Promise<T> {
+  return request<T>(path, opts);
+}
+
 function textOf(res: Response) {
   return res.text();
 }
@@ -137,11 +157,74 @@ function getApiKey() {
   return getToken();
 }
 
+/* ------------------------------------------------------------ offline glue */
+type CacheHooks = {
+  get: (path: string, query?: Record<string, any>) => Promise<any>;
+  put: (path: string, query: Record<string, any> | undefined, data: any) => Promise<void>;
+  enqueue: (item: { path: string; method: string; body?: any; query?: Record<string, any> }) => Promise<any>;
+};
+
+let hooks: CacheHooks | null = null;
+/** تُركَّب من offline.ts لتفادي الاعتماد الدائري بين الملفين */
+export function installOfflineHooks(h: CacheHooks | null) {
+  hooks = h;
+}
+
 export const api = {
-  get: <T = any>(p: string, query?: Record<string, any>) => request<T>(p, { query }),
-  post: <T = any>(p: string, body?: any) => request<T>(p, { method: 'POST', body: body ?? {} }),
-  put: <T = any>(p: string, body?: any) => request<T>(p, { method: 'PUT', body: body ?? {} }),
-  del: <T = any>(p: string) => request<T>(p, { method: 'DELETE' }),
+  /** قراءة: من الشبكة، وعند الفشل من الكاش المحلي */
+  get: async <T = any>(p: string, query?: Record<string, any>): Promise<T> => {
+    try {
+      const data = await request<T>(p, { query });
+      if (hooks) hooks.put(routePath(p), query, data).catch(() => {});
+      return data;
+    } catch (e: any) {
+      if (e instanceof NetworkError && hooks) {
+        const cached = await hooks.get(routePath(p), query);
+        if (cached !== undefined) return cached as T;
+      }
+      throw e;
+    }
+  },
+
+  /** كتابة: مباشرة، وعند الانقطاع تُحفظ في الطابور وتُرسل لاحقًا */
+  post: async <T = any>(p: string, body?: any): Promise<T> => {
+    try {
+      return await request<T>(p, { method: 'POST', body: body ?? {} });
+    } catch (e: any) {
+      if (e instanceof NetworkError && hooks) {
+        const item = await hooks.enqueue({ path: routePath(p), method: 'POST', body: body ?? {} });
+        return { queued: true, offline: true, item } as unknown as T;
+      }
+      throw e;
+    }
+  },
+
+  put: async <T = any>(p: string, body?: any): Promise<T> => {
+    try {
+      return await request<T>(p, { method: 'PUT', body: body ?? {} });
+    } catch (e: any) {
+      if (e instanceof NetworkError && hooks) {
+        const item = await hooks.enqueue({ path: routePath(p), method: 'PUT', body: body ?? {} });
+        return { queued: true, offline: true, item } as unknown as T;
+      }
+      throw e;
+    }
+  },
+
+  del: async <T = any>(p: string): Promise<T> => {
+    try {
+      return await request<T>(p, { method: 'DELETE' });
+    } catch (e: any) {
+      if (e instanceof NetworkError && hooks) {
+        const item = await hooks.enqueue({ path: routePath(p), method: 'DELETE' });
+        return { queued: true, offline: true, item } as unknown as T;
+      }
+      throw e;
+    }
+  },
+
+  /** بلا كاش وبلا طابور — للمزامنة نفسها */
+  raw: <T = any>(p: string, opts: Opts = {}) => request<T>(p, opts),
 };
 
 export type User = { id: number; username: string; full_name: string; role: string };

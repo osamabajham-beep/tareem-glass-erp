@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../lib/store';
 import { Icon } from './ui';
 import { api } from '../lib/api';
+import OfflineBar from './OfflineBar';
 import { useAutoRefresh, useSmartRefresh } from '../lib/refresh';
 import { ROLE_LABELS, fmtMoney, fmtDate } from '../lib/format';
 
@@ -360,6 +361,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        <OfflineBar />
         <main className="flex-1 p-3 sm:p-5 pb-24 lg:pb-6 min-w-0">{children}</main>
       </div>
 

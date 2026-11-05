@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_seen TEXT NOT NULL
 );
 
+-- حماية من تكرار العمليات المرسلة من الأجهزة التي تعمل دون اتصال
+CREATE TABLE IF NOT EXISTS idempotency (
+  client_id TEXT PRIMARY KEY,
+  endpoint  TEXT NOT NULL,
+  response  TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sequences (
   name TEXT PRIMARY KEY,
   next_val INTEGER NOT NULL

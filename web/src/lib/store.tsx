@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, User, Settings, getToken, setToken, getToken as gt } from './api';
+import { cachedIdentity, offlineLogin, rememberLogin, isOnline } from './offline';
 
 type Ctx = {
   user: User | null;
@@ -60,8 +61,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser(me.user);
         setPermissions(me.permissions);
         await loadSettings();
-      } catch {
-        setToken(null);
+      } catch (e: any) {
+        // لا اتصال؟ نُبقي المستخدم داخل النظام بصلاحياته المحفوظة
+        const ident = await cachedIdentity();
+        if (ident && !isOnline()) {
+          setUser(ident.user);
+          setPermissions(ident.permissions);
+          await loadSettings();
+        } else {
+          setToken(null);
+        }
       } finally {
         setLoading(false);
       }
@@ -70,13 +79,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string) => {
-      const r = await api.post<{ token: string; user: User; permissions: string[] }>('auth/login', {
-        username,
-        password,
-      });
+      let r: { token: string; user: User; permissions: string[] };
+      try {
+        r = await api.post<{ token: string; user: User; permissions: string[] }>('auth/login', {
+          username,
+          password,
+        });
+      } catch (e: any) {
+        // انقطاع الشبكة: نتحقق من البصمة المحفوظة على هذا الجهاز
+        const local = await offlineLogin(username.trim(), password);
+        if (local) {
+          setToken('offline-session');
+          setUser(local.user);
+          setPermissions(local.permissions);
+          await loadSettings();
+          return;
+        }
+        throw e;
+      }
       setToken(r.token);
       setUser(r.user);
       setPermissions(r.permissions);
+      // نحفظ بصمة كلمة المرور محليًا حتى يمكن الدخول دون اتصال لاحقًا
+      rememberLogin(username.trim(), password, r.user, r.permissions).catch(() => {});
       await loadSettings();
     },
     [loadSettings]
