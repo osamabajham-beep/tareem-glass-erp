@@ -5,3 +5,5 @@ data/*.db
 data/*.db-*
 *.log
 __pycache__/
+web/output/
+web/*.mjs
