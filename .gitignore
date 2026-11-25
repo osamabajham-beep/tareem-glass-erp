@@ -22,3 +22,7 @@ data/backups/
 *.db
 *.db-wal
 *.db-shm
+
+# ملفات التصدير للرفع اليدوي
+web/dist/*.zip
+web/dist/*.bundle
