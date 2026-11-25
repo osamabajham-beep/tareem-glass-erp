@@ -32,3 +32,5 @@ web/android/keystore.properties
 web/android/*.jks
 web/android/*.keystore
 .secrets/
+
+web/dist/part*.zip
