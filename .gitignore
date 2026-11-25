@@ -26,3 +26,9 @@ data/backups/
 # ملفات التصدير للرفع اليدوي
 web/dist/*.zip
 web/dist/*.bundle
+
+# مفاتيح التوقيع — لا تُرفع أبدًا
+web/android/keystore.properties
+web/android/*.jks
+web/android/*.keystore
+.secrets/
