@@ -1,0 +1,28 @@
+web/node_modules/
+web/dist/
+web/shots/
+data/*.db
+data/*.db-*
+*.log
+__pycache__/
+web/output/
+web/*.mjs
+web/android/app/build/
+web/android/.gradle/
+web/android/build/
+web/node_modules/.cache/
+dist_apk/
+
+# ملفات أساس النظام (core dumps) — ضخمة جدًا ولا تُرفع
+web/core.*
+core.*
+
+# نسخ قاعدة البيانات الاحتياطية
+data/backups/
+*.db
+*.db-wal
+*.db-shm
+
+# ملفات التصدير للرفع اليدوي
+web/dist/*.zip
+web/dist/*.bundle
