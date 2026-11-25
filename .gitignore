@@ -12,3 +12,13 @@ web/android/.gradle/
 web/android/build/
 web/node_modules/.cache/
 dist_apk/
+
+# ملفات أساس النظام (core dumps) — ضخمة جدًا ولا تُرفع
+web/core.*
+core.*
+
+# نسخ قاعدة البيانات الاحتياطية
+data/backups/
+*.db
+*.db-wal
+*.db-shm
