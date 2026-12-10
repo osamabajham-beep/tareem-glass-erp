@@ -1243,6 +1243,9 @@ class Handler(BaseHTTPRequestHandler):
             return {"items": out,
                     "totals": {"value": r2(sum(x["stock_value"] for x in out)),
                                "count": len(out)}}
+        # ---------- جرد سريع: ترحيل فروقات الجرد الفعلي دفعة واحدة
+        if method == "POST" and sub == "stocktake":
+            return self._stocktake(conn, user)
         if method == "POST":
             body = self._json_body()
             pid = fint(body.get("product_id"))
@@ -1276,6 +1279,73 @@ class Handler(BaseHTTPRequestHandler):
             audit(conn, user["username"], "stock", "product", prod["code"], {"qty": qty, "type": mtype})
             return {"ok": True, "new_stock": acc.product_stock(conn, pid)}
         raise ApiError("عملية غير مدعومة", 405)
+
+    # ------------------------------------------------ جرد سريع (تصفير/تسوية جماعية)
+    def _stocktake(self, conn, user):
+        """ترحيل فروقات الجرد الفعلي لعدة منتجات دفعة واحدة داخل معاملة واحدة.
+        لكل منتج: الفرق = الفعلي - الرصيد الحالي، ويُسجَّل كحركة «نقص تسوية» أو «إضافة تسوية».
+        كل حركة تُسجَّل مستقلة في stock_movements مع مرجع JRD — لا يُحذف أي سجل قديم."""
+        body = self._json_body()
+        rows = body.get("items") or []
+        if not isinstance(rows, list) or not rows:
+            raise ApiError("لا توجد أصناف للجرد")
+        move_date = fdate(body.get("move_date"), today_str())
+        ref_no = (body.get("ref") or "JRD").strip()[:20] or "JRD"
+        note = (body.get("notes") or "").strip()[:200]
+        allow_neg = get_setting(conn, "AllowNegativeStock", "لا") in ("نعم", "1", "true")
+        stock = acc.stock_map(conn)
+        moved, skipped, errors = [], [], []
+        now_t = datetime.now().strftime("%H:%M:%S")
+        stamp = now_str()
+        for it in rows:
+            try:
+                pid = fint((it or {}).get("product_id"))
+            except Exception:
+                pid = None
+            if not pid:
+                continue
+            prod = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+            if not prod:
+                errors.append({"product_id": pid, "error": "المنتج غير موجود"})
+                continue
+            actual = fnum(it.get("actual_qty"), None)
+            if actual is None:
+                continue
+            if actual < 0:
+                actual = 0.0
+            cur = stock.get(pid, 0)
+            diff = r4(actual - cur)
+            if abs(diff) < 0.0001:
+                skipped.append({"product_id": pid, "code": prod["code"]})
+                continue
+            if diff < 0 and not allow_neg and actual < -0.0001:
+                errors.append({"product_id": pid, "code": prod["code"],
+                               "error": "لا يمكن أن يكون الفعلي سالبًا"})
+                continue
+            mtype = "نقص تسوية" if diff < 0 else "إضافة تسوية"
+            notes = "جرد سريع" + (f" — {note}" if note else "")
+            conn.execute(
+                "INSERT INTO stock_movements(move_date,move_time,product_id,code,type,qty,ref_type,ref_no,notes,"
+                "created_by,created_at) VALUES(?,?,?,?,?,?,'stocktake',?,?,?,?)",
+                (move_date, now_t, pid, prod["code"], mtype, r4(diff), ref_no, notes,
+                 user["username"], stamp),
+            )
+            moved.append({"product_id": pid, "code": prod["code"], "name": prod["name"],
+                          "before": cur, "actual": r4(actual), "diff": r4(diff), "type": mtype})
+        if errors and not moved:
+            raise ApiError(errors[0].get("error") or "تعذر ترحيل الجرد")
+        if errors:
+            # ذرّية: أي صنف به خطأ يلغي الجرد بالكامل (المعاملة تُرجع للخلف)
+            raise ApiError("تعذر ترحيل الجرد: " + "؛ ".join(
+                "%s — %s" % (e.get("code") or e.get("product_id"), e.get("error")) for e in errors))
+        if moved:
+            audit(conn, user["username"], "stocktake", "inventory", ref_no,
+                  {"count": len(moved), "moved": moved})
+        stock2 = acc.stock_map(conn)
+        for m in moved:
+            m["after"] = r4(stock2.get(m["product_id"], 0))
+        return {"ok": True, "moved": moved, "skipped": skipped, "errors": errors,
+                "count": len(moved)}
 
     # ------------------------------------------------ statements
     # ---------------------------------------------- backups

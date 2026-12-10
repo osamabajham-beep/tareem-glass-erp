@@ -20,6 +20,15 @@ export default function Inventory() {
   const [mTo, setMTo] = useState('');
   const [mType, setMType] = useState('');
 
+  // ============ جرد سريع ============
+  const [stOpen, setStOpen] = useState(false);
+  const [stRows, setStRows] = useState<any[]>([]);
+  const [stDate, setStDate] = useState(todayISO());
+  const [stRef, setStRef] = useState('JRD');
+  const [stNotes, setStNotes] = useState('');
+  const [stBusy, setStBusy] = useState(false);
+  const [stConfirm, setStConfirm] = useState(false);
+
   const load = async () => {
     setLoading(true);
     try {
@@ -67,6 +76,50 @@ export default function Inventory() {
 
   const selectedProd = rows.find((r) => r.id === form.product_id);
 
+  // ============ جرد سريع ============
+  const openStocktake = () => {
+    setStRows(rows.map((r) => ({
+      product_id: r.id, code: r.code, name: r.name, unit: r.unit,
+      system: r.stock, box_area: r.box_area, actual: '',
+    })));
+    setStDate(todayISO());
+    setStRef('JRD');
+    setStNotes('');
+    setStConfirm(false);
+    setStOpen(true);
+  };
+
+  const stDiff = (row: any) => {
+    if (row.actual === '' || row.actual === null || row.actual === undefined) return null;
+    const a = Number(row.actual);
+    if (!isFinite(a)) return null;
+    return a - Number(row.system || 0);
+  };
+  const stChanged = stRows.filter((r) => { const d = stDiff(r); return d !== null && Math.abs(d) >= 0.0001; });
+  const stTotalIn = stChanged.filter((r) => (stDiff(r) as number) > 0).reduce((s, r) => s + (stDiff(r) as number), 0);
+  const stTotalOut = stChanged.filter((r) => (stDiff(r) as number) < 0).reduce((s, r) => s + (stDiff(r) as number), 0);
+
+  const saveStocktake = async () => {
+    if (stChanged.length === 0) { toast('لا توجد فروقات — لم تُدخل أي كمية فعلية مختلفة', 'error'); return; }
+    if (!stConfirm) { setStConfirm(true); return; }
+    setStBusy(true);
+    try {
+      const r = await api.post('inventory/stocktake', {
+        move_date: stDate || todayISO(),
+        ref: stRef || 'JRD',
+        notes: stNotes,
+        items: stChanged.map((x) => ({ product_id: x.product_id, actual_qty: Number(x.actual) })),
+      });
+      toast(`تم ترحيل الجرد: ${r.count} صنف`);
+      if (r.errors && r.errors.length) toast(`${r.errors.length} صنف لم يُرحَّل`, 'error');
+      setStOpen(false);
+      setStConfirm(false);
+      setTab('stock');
+      load();
+    } catch (e: any) { toast(e.message, 'error'); }
+    finally { setStBusy(false); }
+  };
+
   return (
     <div className="space-y-3 max-w-[1500px] mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -83,6 +136,11 @@ export default function Inventory() {
               ['التاريخ', 'المنتج', 'النوع', 'الكمية', 'المرجع', 'ملاحظات', 'المستخدم'],
               moves.map((m) => [fmtDate(m.move_date), m.product_name, m.type, m.qty, m.ref_no || '', m.notes || '', m.created_by || '']));
           }}><Icon name="download" size={14} /> تصدير</button>
+          {can('inventory') && (
+            <button className="btn-ghost" onClick={openStocktake}>
+              <Icon name="report" size={15} /> جرد سريع
+            </button>
+          )}
           {can('inventory') && (
             <button className="btn-primary" onClick={() => { setForm({ type: 'رصيد افتتاحي', mode: 'boxes', move_date: todayISO() }); setOpen(true); }}>
               <Icon name="plus" size={15} /> حركة مخزون
@@ -235,6 +293,108 @@ export default function Inventory() {
             <Field label="الكمية (م²)"><Num value={form.qty} onChange={(v) => setForm({ ...form, qty: v })} /></Field>
           )}
           <Field label="ملاحظات" className="sm:col-span-2"><input className="field" value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+        </div>
+      </Modal>
+
+      {/* ================= جرد سريع ================= */}
+      <Modal open={stOpen} title="جرد سريع — تصفير وتعديل الأرصدة" onClose={() => setStOpen(false)} width="max-w-6xl"
+        footer={<>
+          <button className="btn-ghost" onClick={() => setStOpen(false)}>إلغاء</button>
+          {stConfirm && (
+            <button className="btn-ghost" onClick={() => setStConfirm(false)}>رجوع للتعديل</button>
+          )}
+          <button className="btn-primary" onClick={saveStocktake} disabled={stBusy || stChanged.length === 0}>
+            {stBusy ? 'جارٍ الترحيل...' : stConfirm ? `تأكيد ترحيل ${stChanged.length} صنف` : `ترحيل التسوية (${stChanged.length})`}
+          </button>
+        </>}>
+        <div className="space-y-3">
+          <div className={`p-3 rounded-xl border text-[12.5px] font-bold ${stConfirm ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-brand-50/60 border-brand-100 text-brand-900'}`}>
+            {stConfirm
+              ? `⚠️ آخر تأكيد: سيتم تسجيل ${stChanged.length} حركة مخزون بتاريخ ${fmtDate(stDate)} وتعديل الأرصدة نهائيًا. لا يمكن الحذف بعد الترحيل (يُصحح بحركة عكسية).`
+              : 'اكتب الرصيد الفعلي الموجود عندك في الورشة لكل صنف. اترك الخانة فارغة للأصناف اللي رصيدها صح — البرنامج هيتجاهلها وماراح يعمل لها أي حركة.'}
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <Field label="تاريخ الجرد">
+              <input type="date" className="field" value={stDate} onChange={(e) => setStDate(e.target.value)} />
+            </Field>
+            <Field label="رقم المستند / المرجع">
+              <input className="field" value={stRef} onChange={(e) => setStRef(e.target.value)} placeholder="JRD" />
+            </Field>
+            <Field label="ملاحظات">
+              <input className="field" value={stNotes} onChange={(e) => setStNotes(e.target.value)} placeholder="جرد نهاية الشهر..." />
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-ghost btn-sm" onClick={() => setStRows(stRows.map((r) => ({ ...r, actual: r.system })))}>
+              <Icon name="check" size={13} /> مطابق للكل
+            </button>
+            <button className="btn-ghost btn-sm" onClick={() => setStRows(stRows.map((r) => ({ ...r, actual: 0 })))}>
+              <Icon name="close" size={13} /> تصفير الكل (0)
+            </button>
+            <button className="btn-ghost btn-sm" onClick={() => setStRows(stRows.map((r) => ({ ...r, actual: '' })))}>
+              مسح كل الخانات
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-ink-100">
+            <table className="w-full min-w-[760px]">
+              <thead>
+                <tr>
+                  <th className="th w-20">الكود</th>
+                  <th className="th">الصنف</th>
+                  <th className="th w-28">الرصيد النظامي</th>
+                  <th className="th w-32">الرصيد الفعلي</th>
+                  <th className="th w-28">الفرق</th>
+                  <th className="th w-24">الحركة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stRows.map((r, i) => {
+                  const d = stDiff(r);
+                  const has = d !== null && Math.abs(d) >= 0.0001;
+                  return (
+                    <tr key={r.product_id} className={has ? 'bg-amber-50/40' : ''}>
+                      <td className="td font-bold text-ink-500 text-[11.5px]">{r.code}</td>
+                      <td className="td font-bold text-ink-900">{r.name}</td>
+                      <td className="td tabular-nums font-extrabold text-[13px]" dir="ltr">{fmtQty(r.system, 4)}</td>
+                      <td className="td">
+                        <Num value={r.actual === '' ? null : r.actual} decimals={4}
+                          onChange={(v) => {
+                            const cp = [...stRows];
+                            cp[i] = { ...cp[i], actual: v === null ? '' : v };
+                            setStRows(cp);
+                            setStConfirm(false);
+                          }} className="h-8 text-[12.5px]" />
+                      </td>
+                      <td className={`td tabular-nums font-extrabold ${d === null ? 'text-ink-300' : d > 0 ? 'text-emerald-700' : d < 0 ? 'text-red-600' : 'text-ink-400'}`} dir="ltr">
+                        {d === null ? '—' : `${d > 0 ? '+' : ''}${fmtQty(d, Math.abs(d) < 0.01 ? 4 : 3)}`}
+                      </td>
+                      <td className="td text-[11px] font-bold text-ink-500">
+                        {d === null ? '—' : Math.abs(d) < 0.0001 ? 'مطابق' : d > 0 ? 'إضافة' : 'نقص'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-2.5">
+            <div className="p-3 rounded-xl bg-ink-50 border border-ink-100">
+              <div className="text-[11px] text-ink-500 font-bold">أصناف بها فرق</div>
+              <div className="text-[16px] font-extrabold text-ink-900 tabular-nums">{stChanged.length}</div>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div className="text-[11px] text-emerald-700 font-bold">إجمالي الزيادة</div>
+              <div className="text-[16px] font-extrabold text-emerald-800 tabular-nums" dir="ltr">+{fmtQty(stTotalIn, 3)} م²</div>
+            </div>
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200">
+              <div className="text-[11px] text-red-700 font-bold">إجمالي النقص</div>
+              <div className="text-[16px] font-extrabold text-red-800 tabular-nums" dir="ltr">{fmtQty(stTotalOut, 3)} م²</div>
+            </div>
+          </div>
         </div>
       </Modal>
     </div>
