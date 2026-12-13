@@ -1527,7 +1527,75 @@ class Handler(BaseHTTPRequestHandler):
                     "low": [i for i in items if i["stock"] <= (i["min_stock"] or 0)]}
         if sub == "balances":
             return {"customers": acc.customers_with_balances(conn), "suppliers": acc.suppliers_with_balances(conn)}
+        if sub == "product_profit":
+            return self._product_profit(conn, dfrom, dto)
         raise ApiError("تقرير غير معروف", 404)
+
+    # ------------------------------------------------ ربحية الأصناف
+    def _product_profit(self, conn, dfrom, dto):
+        """ربحية كل صنف: الكمية المباعة، الإيراد، التكلفة (اللي صرفته)، والربح.
+        التكلفة تُحسب بالمتوسط المرجح من المشتريات الفعلية، ولو مافيش مشتريات
+        نستخدم سعر التكلفة المسجَّل على الصنف. الفواتير الملغاة مستبعدة تمامًا."""
+        # متوسط تكلفة فعلي من المشتريات (المعتمدة فقط)
+        pur = {}
+        for r in conn.execute(
+                "SELECT pi.product_id, SUM(pi.qty) q, SUM(pi.line_total) t "
+                "FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id "
+                "WHERE p.status='active' GROUP BY pi.product_id"):
+            if r["product_id"] and (r["q"] or 0) > 0:
+                pur[r["product_id"]] = (r["t"] or 0) / r["q"]
+        # مبيعات الفترة (بنود الفواتير المعتمدة فقط)
+        sold = {}
+        for r in conn.execute(
+                "SELECT ii.product_id, SUM(ii.qty) qty, SUM(ii.line_total) revenue, "
+                "COUNT(DISTINCT ii.invoice_id) inv_count, MAX(ii.price) max_price, MIN(ii.price) min_price "
+                "FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id "
+                "WHERE i.status='active' AND i.inv_date BETWEEN ? AND ? AND ii.product_id IS NOT NULL "
+                "GROUP BY ii.product_id", (dfrom, dto)):
+            sold[r["product_id"]] = r
+        prods = rows_to_dicts(conn.execute("SELECT * FROM products ORDER BY code").fetchall())
+        stock = acc.stock_map(conn)
+        items, total_rev, total_cost, total_qty = [], 0.0, 0.0, 0.0
+        for p in prods:
+            s = sold.get(p["id"])
+            if not s:
+                continue
+            qty = r4(s["qty"] or 0)
+            if abs(qty) < 0.0001:
+                continue
+            revenue = r2(s["revenue"] or 0)
+            unit_cost = pur.get(p["id"]) or (p["cost_price"] or 0)
+            cost = r2(qty * unit_cost)
+            profit = r2(revenue - cost)
+            margin = r2((profit / revenue * 100) if revenue else 0)
+            cur = stock.get(p["id"], 0)
+            items.append({
+                "product_id": p["id"], "code": p["code"], "name": p["name"],
+                "unit": p["unit"], "category": p["category"],
+                "qty": qty,
+                "revenue": revenue,
+                "avg_price": r4(revenue / qty) if qty else 0,
+                "min_price": r2(s["min_price"] or 0), "max_price": r2(s["max_price"] or 0),
+                "unit_cost": r4(unit_cost), "cost": cost,
+                "cost_source": "مشتريات" if pur.get(p["id"]) else "سعر الصنف",
+                "profit": profit, "margin": margin,
+                "invoices": s["inv_count"],
+                "stock": r4(cur), "stock_value": r2(cur * unit_cost),
+            })
+            total_rev += revenue
+            total_cost += cost
+            total_qty += qty
+        items.sort(key=lambda x: x["profit"], reverse=True)
+        return {
+            "items": items,
+            "totals": {
+                "revenue": r2(total_rev), "cost": r2(total_cost),
+                "profit": r2(total_rev - total_cost),
+                "margin": r2((total_rev - total_cost) / total_rev * 100 if total_rev else 0),
+                "qty": r4(total_qty), "count": len(items),
+            },
+            "from": dfrom, "to": dto,
+        }
 
     # ------------------------------------------------ migration
     def _migrate(self, method, sub, user, conn):

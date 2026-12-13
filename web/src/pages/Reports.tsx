@@ -5,7 +5,7 @@ import { Card, Icon, Loading, Empty, Kpi } from '../components/ui';
 import { printDocument } from '../lib/print';
 import { useAutoRefresh } from '../lib/refresh';
 import {
-  fmtNum, fmtMoney, fmtDate, fmtShortDate, monthLabel, startOfMonth, startOfYear, todayISO, downloadCSV,
+  fmtNum, fmtMoney, fmtQty, fmtDate, fmtShortDate, monthLabel, startOfMonth, startOfYear, todayISO, downloadCSV,
 } from '../lib/format';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, PieChart, Pie, Cell,
@@ -13,7 +13,7 @@ import {
 
 const PALETTE = ['#1f6b60', '#48a390', '#d9b26a', '#7f8d9b', '#2d8577', '#ab7d2f', '#a8dacd', '#5b6a79'];
 
-type Tab = 'sales' | 'purchases' | 'financial' | 'inventory' | 'balances';
+type Tab = 'sales' | 'purchases' | 'financial' | 'inventory' | 'balances' | 'profit';
 
 export default function Reports() {
   const { currency, toast, settings } = useApp();
@@ -26,7 +26,9 @@ export default function Reports() {
   const load = async () => {
     setLoading(true);
     try {
-      const r = await api.get(`reports/${tab}`, { from, to });
+      // «ربحية الأصناف» لها مسار خاص في الخادم
+      const ep = tab === 'profit' ? 'product_profit' : tab;
+      const r = await api.get(`reports/${ep}`, { from, to });
       setData(r);
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setLoading(false); }
@@ -36,6 +38,7 @@ export default function Reports() {
 
   const TABS: [Tab, string, string][] = [
     ['sales', 'المبيعات', 'report'],
+    ['profit', 'ربحية الأصناف', 'trend'],
     ['purchases', 'المشتريات', 'cart'],
     ['financial', 'المالية والخزينة', 'wallet'],
     ['inventory', 'المخزون', 'box'],
@@ -95,6 +98,7 @@ export default function Reports() {
           {tab === 'financial' && data && <FinancialReport data={data} currency={currency} from={from} to={to} />}
           {tab === 'inventory' && data && <InventoryReport data={data} currency={currency} />}
           {tab === 'balances' && data && <BalancesReport data={data} currency={currency} />}
+          {tab === 'profit' && data && <ProfitReport data={data} currency={currency} from={from} to={to} />}
         </div>
       )}
     </div>
@@ -323,6 +327,213 @@ function InventoryReport({ data, currency }: any) {
           data={data.low.map((i: any) => [i.code, i.name, fmtNum(i.stock, 3), fmtNum(i.min_stock, 0), i.status_label])}
           csvName={`مخزون-منخفض-${todayISO()}`} />
       )}
+    </div>
+  );
+}
+
+function ProfitReport({ data, currency, from, to }: any) {
+  const [sort, setSort] = useState<'profit' | 'revenue' | 'margin' | 'qty'>('profit');
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  const items = useMemo(() => {
+    const arr = [...(data.items || [])];
+    arr.sort((a: any, b: any) => (b[sort] || 0) - (a[sort] || 0));
+    return arr;
+  }, [data, sort]);
+
+  const t = data.totals || {};
+  const best = items.length ? items.reduce((a: any, b: any) => ((b.profit || 0) > (a.profit || 0) ? b : a), items[0]) : null;
+  const worst = items.length ? items.reduce((a: any, b: any) => ((b.profit || 0) < (a.profit || 0) ? b : a), items[0]) : null;
+
+  const maxRev = Math.max(1, ...items.map((i: any) => i.revenue || 0));
+
+  return (
+    <div className="space-y-3">
+      {/* ملخص */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <Kpi label="إجمالي المبيعات" value={fmtMoney(t.revenue, currency)} icon="invoice" tone="brand" />
+        <Kpi label="إجمالي التكلفة (المصروف)" value={fmtMoney(t.cost, currency)} icon="cart" tone="slate" />
+        <Kpi label="إجمالي الربح" value={fmtMoney(t.profit, currency)} icon="trend" tone={t.profit >= 0 ? 'green' : 'red'} />
+        <Kpi label="نسبة الربح" value={`${fmtNum(t.margin, 1)}%`} icon="report" tone={t.margin >= 15 ? 'green' : 'amber'} />
+      </div>
+
+      {items.length > 0 && (
+        <Card className="p-4 no-print">
+          <Head title="مقارنة: الإيراد مقابل الربح لكل صنف" from={from} to={to} />
+          <ResponsiveContainer width="100%" height={Math.max(200, items.length * 52)}>
+            <BarChart data={items} layout="vertical" margin={{ top: 4, right: 20, left: 8, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#eef1f4" horizontal={false} />
+              <XAxis type="number" tick={{ fontSize: 10.5, fill: '#7f8d9b' }} axisLine={false} tickLine={false} />
+              <YAxis type="category" dataKey="code" tick={{ fontSize: 11, fill: '#3d4a56', fontWeight: 700 }} axisLine={false} tickLine={false} width={58} />
+              <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12, border: '1px solid #eceff3', fontFamily: 'Cairo' }} formatter={(v: any) => fmtMoney(v, currency)} />
+              <Bar dataKey="revenue" name="الإيراد" fill="#a8dacd" radius={[0, 4, 4, 0]} maxBarSize={16} />
+              <Bar dataKey="profit" name="الربح" fill="#1f6b60" radius={[0, 4, 4, 0]} maxBarSize={16} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+      )}
+
+      {/* بطاقات لكل صنف */}
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2.5 print:hidden">
+        {items.map((i: any) => {
+          const isOpen = expanded === i.code;
+          const good = i.margin >= 20, mid = i.margin >= 10 && i.margin < 20;
+          return (
+            <div key={i.code} className="bg-white rounded-xl border border-ink-100 shadow-soft overflow-hidden">
+              <button onClick={() => setExpanded(isOpen ? null : i.code)}
+                className="w-full text-right px-3.5 py-3 hover:bg-ink-50/50 transition">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-extrabold text-ink-900 truncate">{i.name}</p>
+                    <p className="text-[10.5px] text-ink-400 mt-0.5">{i.code} · {i.invoices} فاتورة</p>
+                  </div>
+                  <span className={`chip shrink-0 ${good ? 'bg-emerald-50 text-emerald-700' : mid ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{fmtNum(i.margin, 1)}%</span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <p className="text-[9.5px] text-ink-400 font-bold">بعت</p>
+                    <p className="text-[12.5px] font-extrabold tabular-nums text-ink-800" dir="ltr">{fmtQty(i.qty, 2)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9.5px] text-ink-400 font-bold">صرفت</p>
+                    <p className="text-[12.5px] font-extrabold tabular-nums text-ink-600" dir="ltr">{fmtNum(i.cost, 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9.5px] text-ink-400 font-bold">كسبت</p>
+                    <p className={`text-[12.5px] font-extrabold tabular-nums ${i.profit >= 0 ? 'text-emerald-700' : 'text-red-600'}`} dir="ltr">{fmtNum(i.profit, 0)}</p>
+                  </div>
+                </div>
+                <div className="mt-2 h-1.5 rounded-full bg-ink-100 overflow-hidden">
+                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.max(3, (i.revenue / maxRev) * 100)}%` }} />
+                </div>
+              </button>
+              {isOpen && (
+                <div className="px-3.5 pb-3 pt-1 border-t border-ink-100 bg-ink-50/40 text-[11.5px] space-y-1.5">
+                  <Row k="الإيراد (المبيعات)" v={fmtMoney(i.revenue, currency)} />
+                  <Row k={`التكلفة (${i.cost_source})`} v={fmtMoney(i.cost, currency)} />
+                  <Row k="تكلفة الوحدة" v={`${fmtNum(i.unit_cost, 2)} ${currency}/م²`} />
+                  <Row k="متوسط سعر البيع" v={`${fmtNum(i.avg_price, 2)} ${currency}/م²`} />
+                  <Row k="أقل / أعلى سعر بيع" v={`${fmtNum(i.min_price, 2)} — ${fmtNum(i.max_price, 2)}`} />
+                  <Row k="الربح من الوحدة" v={`${fmtNum(i.avg_price - i.unit_cost, 2)} ${currency}/م²`} bold />
+                  <Row k="المخزون المتبقي" v={`${fmtQty(i.stock, 3)} م² (${fmtMoney(i.stock_value, currency)})`} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* جدول تفصيلي */}
+      <Card className="p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-ink-100">
+          <h3 className="text-[13.5px] font-extrabold text-ink-900">تفصيل ربحية الأصناف</h3>
+          <div className="flex items-center gap-1.5 no-print">
+            <span className="text-[10.5px] text-ink-400 font-bold">ترتيب:</span>
+            {([['profit', 'الربح'], ['revenue', 'الإيراد'], ['margin', 'الهامش'], ['qty', 'الكمية']] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setSort(k as any)}
+                className={`px-2 h-6 rounded-md text-[10.5px] font-bold transition ${sort === k ? 'bg-brand-800 text-white' : 'bg-ink-100 text-ink-500 hover:bg-ink-200'}`}>{l}</button>
+            ))}
+            <button className="btn-ghost btn-sm" onClick={() => downloadCSV(`ربحية-الأصناف-${todayISO()}`,
+              ['الكود', 'الصنف', 'الكمية المباعة', 'الوحدة', 'الإيراد', 'تكلفة الوحدة', 'التكلفة', 'الربح', 'الهامش %', 'عدد الفواتير', 'المخزون المتبقي'],
+              items.map((i: any) => [i.code, i.name, i.qty, i.unit, i.revenue, i.unit_cost, i.cost, i.profit, i.margin, i.invoices, i.stock]))}>
+              <Icon name="download" size={13} /> تصدير
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[940px]">
+            <thead>
+              <tr>
+                <th className="th w-16">الكود</th>
+                <th className="th">الصنف</th>
+                <th className="th w-24">بعت (م²)</th>
+                <th className="th w-24">الإيراد</th>
+                <th className="th w-24">تكلفة الوحدة</th>
+                <th className="th w-24">صرفت (تكلفة)</th>
+                <th className="th w-24">كسبت (ربح)</th>
+                <th className="th w-20">الهامش</th>
+                <th className="th w-20">فواتير</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 ? (
+                <tr><td colSpan={9} className="td text-center text-ink-400 py-8">لا توجد مبيعات في هذه الفترة</td></tr>
+              ) : items.map((i: any) => (
+                <tr key={i.code} className="hover:bg-ink-50/40">
+                  <td className="td font-bold text-ink-500 text-[11.5px]">{i.code}</td>
+                  <td className="td font-bold text-ink-900">{i.name}</td>
+                  <td className="td tabular-nums font-semibold" dir="ltr">{fmtQty(i.qty, 2)}</td>
+                  <td className="td tabular-nums font-semibold" dir="ltr">{fmtNum(i.revenue, 2)}</td>
+                  <td className="td tabular-nums text-ink-500" dir="ltr">{fmtNum(i.unit_cost, 2)}</td>
+                  <td className="td tabular-nums text-ink-600" dir="ltr">{fmtNum(i.cost, 2)}</td>
+                  <td className={`td tabular-nums font-extrabold ${i.profit >= 0 ? 'text-emerald-700' : 'text-red-600'}`} dir="ltr">{fmtNum(i.profit, 2)}</td>
+                  <td className="td"><span className={`chip ${i.margin >= 20 ? 'bg-emerald-50 text-emerald-700' : i.margin >= 10 ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{fmtNum(i.margin, 1)}%</span></td>
+                  <td className="td tabular-nums text-ink-500">{fmtNum(i.invoices, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+            {items.length > 0 && (
+              <tfoot>
+                <tr className="bg-brand-50/60 border-t-2 border-brand-200">
+                  <td className="td" colSpan={2}><span className="font-extrabold text-brand-900">الإجمالي</span></td>
+                  <td className="td tabular-nums font-extrabold" dir="ltr">{fmtQty(t.qty, 2)}</td>
+                  <td className="td tabular-nums font-extrabold" dir="ltr">{fmtNum(t.revenue, 2)}</td>
+                  <td className="td">—</td>
+                  <td className="td tabular-nums font-extrabold" dir="ltr">{fmtNum(t.cost, 2)}</td>
+                  <td className={`td tabular-nums font-extrabold ${t.profit >= 0 ? 'text-emerald-800' : 'text-red-700'}`} dir="ltr">{fmtNum(t.profit, 2)}</td>
+                  <td className="td"><span className="chip bg-emerald-50 text-emerald-700">{fmtNum(t.margin, 1)}%</span></td>
+                  <td className="td">—</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </Card>
+
+      {/* أفضل وأضعف صنف */}
+      {items.length > 1 && best && worst && (
+        <div className="grid md:grid-cols-2 gap-2.5 print:hidden">
+          <Card className="p-4 border-r-4 border-emerald-500">
+            <p className="text-[11px] font-bold text-emerald-700 mb-1">أعلى صنف ربحًا</p>
+            <p className="text-[14px] font-extrabold text-ink-900">{best.name}</p>
+            <div className="flex items-center justify-between gap-2 mt-1.5 text-[12px]">
+              <span className="text-ink-500">الربح</span>
+              <span className="font-extrabold text-emerald-700 tabular-nums" dir="ltr">{fmtMoney(best.profit, currency)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-ink-500">الهامش</span>
+              <span className="font-bold text-ink-700 tabular-nums" dir="ltr">{fmtNum(best.margin, 1)}%</span>
+            </div>
+          </Card>
+          <Card className="p-4 border-r-4 border-red-400">
+            <p className="text-[11px] font-bold text-red-600 mb-1">أقل صنف ربحًا</p>
+            <p className="text-[14px] font-extrabold text-ink-900">{worst.name}</p>
+            <div className="flex items-center justify-between gap-2 mt-1.5 text-[12px]">
+              <span className="text-ink-500">الربح</span>
+              <span className={`font-extrabold tabular-nums ${worst.profit >= 0 ? 'text-emerald-700' : 'text-red-600'}`} dir="ltr">{fmtMoney(worst.profit, currency)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-ink-500">الهامش</span>
+              <span className="font-bold text-ink-700 tabular-nums" dir="ltr">{fmtNum(worst.margin, 1)}%</span>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      <p className="text-[11px] text-ink-400 leading-relaxed px-1 print:hidden">
+        💡 <b>إزاي بنحسب:</b> الإيراد = مجموع بنود الفواتير المعتمدة (الفواتير الملغاة مستبعدة).
+        التكلفة = الكمية المباعة × تكلفة الوحدة — ولو فيه مشتريات مسجَّلة بنستخدم <b>المتوسط المرجح الفعلي</b> من المشتريات،
+        وإلا بنستخدم <b>سعر التكلفة</b> المسجَّل على الصنف. الربح = الإيراد − التكلفة.
+      </p>
+    </div>
+  );
+}
+
+function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
+  return (
+    <div className={`flex items-center justify-between gap-2 ${bold ? 'pt-1 mt-1 border-t border-ink-200' : ''}`}>
+      <span className={bold ? 'font-extrabold text-ink-800' : 'text-ink-500'}>{k}</span>
+      <span className={`tabular-nums ${bold ? 'font-extrabold text-brand-800' : 'font-semibold text-ink-700'}`} dir="ltr">{v}</span>
     </div>
   );
 }
